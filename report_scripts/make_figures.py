@@ -92,9 +92,9 @@ def save(fig, name):
 # ------------------------------------------------------------------ teaser: where the time goes
 def teaser():
     panels = [
-        ("A short answer", D["teaser_single"]["short textvqa"]),
-        ("A paragraph answer", D["teaser_single"]["long textvqa"]),
-        ("A summary of five to six manga pages", D["teaser_pages"][sorted(D["teaser_pages"])[0]]),
+        ("Short answer", D["teaser_single"]["short textvqa"]),
+        ("Paragraph answer", D["teaser_single"]["long textvqa"]),
+        ("Summary of five or six pages", D["teaser_pages"][sorted(D["teaser_pages"])[0]]),
     ]
     fig, axes = plt.subplots(1, 3, figsize=(FULL, 1.1), gridspec_kw={"wspace": 0.16})
     names = [("ar", "Autoregressive", AR), ("vispec", "ViSpec", VIS), ("hivis", "HiViS", HIV)]
@@ -140,7 +140,7 @@ def amdahl():
     ax.set_xlabel("Share of autoregressive time spent before the first token")
     ax.set_ylabel("Speedup over autoregressive decoding")
     grid(ax, "both")
-    for x, y, text, ha in ((0.095, 2.42, "long answers", "left"), (0.325, 2.17, "manga windows", "center"),
+    for x, y, text, ha in ((0.095, 2.42, "long answers", "left"), (0.325, 2.17, "multi-page\nprompts", "center"),
                            (0.815, 0.9, "short answers", "right")):
         ax.text(x, y, text, fontsize=6.5, color=INK, ha=ha, va="center")
     ax.annotate("short captions", xy=(0.272, 1.455), xytext=(0.11, 1.12), fontsize=6.5, color=INK, ha="center", va="center",
@@ -157,7 +157,7 @@ def amdahl():
 # ------------------------------------------------------------------ margins at the first difference
 def margins():
     m = D["margins"]
-    groups = [("3B", "3B, ViSpec", VIS), ("7B", "7B, single images", HIV), ("7Bpages", "7B, manga windows", AQUA)]
+    groups = [("3B", "3B, ViSpec", VIS), ("7B", "7B, single images", HIV), ("7Bpages", "7B, multi-page prompts", AQUA)]
     values = sorted({round(x["bf16"], 4) for x in m})
     xs = np.arange(len(values))
     fig, ax = plt.subplots(figsize=(COL, 1.6))
@@ -209,12 +209,12 @@ def sparsity():
     ref_h(ax, 1.0)
     ax.set_xlim(0.2, 1.08)
     ax.set_ylim(0.82, 1.16)
-    ax.set_xlabel("Live KV cache, arm over full cache")
+    ax.set_xlabel("Live KV cache relative to the full cache")
     ax.set_ylabel("Speedup over the full cache")
     ax.set_title("Memory and latency", loc="left")
     grid(ax, "both")
 
-    panels = [("textvqa", "Short TextVQA answers"), ("coco_caption", "Short COCO captions"), (None, "Manga window summaries")]
+    panels = [("textvqa", "Short TextVQA answers"), ("coco_caption", "Short COCO captions"), (None, "Multi-page summaries")]
     for ax, (bench, title) in zip(axes[1:], panels):
         for policy in ("spatial", "attention"):
             if bench is None:
@@ -234,7 +234,7 @@ def sparsity():
         ax.set_xticks([0.25, 0.5, 0.75, 1.0], ["0.25", "0.5", "0.75", "1"])
         ax.set_xlim(0.2, 1.05)
         ax.set_ylim(-15, 5)
-        ax.set_xlabel("Image entries kept")
+        ax.set_xlabel("Image entries retained")
         ax.set_title(title, loc="left")
         grid(ax)
         if ax is not axes[1]:
@@ -246,7 +246,7 @@ def sparsity():
         Line2D([], [], marker="^", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=4, label="draft pruning"),
         Line2D([], [], marker="o", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=4, label="KV eviction"),
         Line2D([], [], marker="D", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=3.5, label="both"),
-        Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor=INK2, markeredgewidth=1.0, markersize=4, label="open marker, manga window"),
+        Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor=INK2, markeredgewidth=1.0, markersize=4, label="open marker, multi-page prompt"),
     ]
     fig.legend(handles=handles, loc="upper center", ncol=6, frameon=False, bbox_to_anchor=(0.5, -0.1), handletextpad=0.3, columnspacing=2.0)
     save(fig, "sparsity.pdf")

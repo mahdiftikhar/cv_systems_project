@@ -1,13 +1,14 @@
 \begin{abstract}
-A picture enters a vision-language model as thousands of tokens and leaves it as a few sentences of text.
-The pages of a comic multiply that input while the answer stays a single paragraph.
-Speculative decoding lets a small draft model propose several tokens that the target model verifies in one pass, and recent drafters for vision-language models compress the image or hide it from the draft model entirely.
-We evaluate the drafters \vispec and \hivis against autoregressive decoding on single-image question answering and captioning and on story summarization over windows of manga pages from \rvp.
-We also prune the draft model's visual input and evict image entries from the target's cache.
-An exactness protocol traces every disagreement with autoregressive decoding to a near-tie in the target's own logits, and full precision reproduces the autoregressive output on every sample it replays.
-Speculative decoding roughly halves the time of a long answer.
-Yet a draft model that never sees the image is as fast as one that does, and evicting most image entries leaves the cost of a decoding step almost unchanged.
-The cost of the image falls before the first token, where no drafter acts.
-Its cache entries are a few percent of the bytes each decoding step reads.
-On manga pages prompt processing takes close to half of a speculative decoder's time and holds its end-to-end gain below two times.
+\looseness=-1 Vision-language models encode each image as hundreds to thousands of tokens and generate their answers one token per forward pass of the language model.
+The latency of a response therefore combines the processing of a long visual prompt with the sequential generation of the answer.
+Speculative decoding accelerates the second component, since a small draft model proposes several tokens that the target model verifies in a single forward pass.
+Recent draft models for vision-language models compress the image tokens or exclude them altogether.
+We evaluate the draft models of \vispec and \hivis against autoregressive decoding on single-image question answering and captioning and on the summarization of multi-page prompts from \rvp.
+We further prune the visual input of the draft model and evict image entries from the target's KV cache.
+An exactness protocol attributes every disagreement with autoregressive decoding to a near-tie in the target's own logits, and full-precision replay reproduces the autoregressive output on every replayed sample.
+Speculative decoding reduces the latency of long answers by about half.
+A draft model that receives no image tokens is nevertheless as fast as one that does, and evicting most image entries leaves the cost of a decoding step almost unchanged.
+The cost of the visual input is incurred in prompt processing before the first token, which speculative decoding does not accelerate.
+Image entries in the KV cache account for at most a few percent of the bytes that each decoding step reads.
+On prompts of five or six pages, prompt processing accounts for close to half of the latency of speculative decoding and bounds its end-to-end speedup below a factor of two.
 \end{abstract}

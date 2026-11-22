@@ -1,15 +1,15 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-Speculative decoding keeps the output of a vision-language model.
+Speculative decoding preserves the output of a vision-language model.
 Full precision reproduces autoregressive decoding in all \fpqAll replayed samples, and \diagNearAll of \diagCasesAll bf16 differences are near-ties of the target's logits, with the remaining token also close to a tie in float32.
-On long answers it is \sbLongTextvqaVisSpeedMin to \sbLongCocoHivSpeedMax times faster on the Qwen targets and \llavaLongGqaSpeedup to \llavaLongTextvqaSpeedup times on \llava. Short answers see no gain because prompt processing fills nearly all of their time.
+On long answers it is \sbLongTextvqaVisSpeedMin to \sbLongCocoHivSpeedMax times faster on the Qwen targets and \llavaLongGqaSpeedup to \llavaLongTextvqaSpeedup times on \llava. Short answers obtain no speedup because prompt processing accounts for nearly all of their latency.
 
-Decoding needs little of the image.
-\hivis, whose draft model reads no image tokens, leads \vispec by up to \sbLongCocoHovMax times on long captions, and KV eviction cuts the live cache to \spEvictKvMin of its size without making a step cheaper, since the cache is \costTbThousand to \costTbSevenThousand\% of the bytes a step reads and the GPU is busy for at most \profileBusyMax\% of it.
+Decoding requires little of the visual input.
+\hivis, whose draft model operates without image tokens, leads \vispec by up to \sbLongCocoHovMax times on long COCO captions, and KV eviction lowers the live cache to \spEvictKvMin of its size while the time per decoding step stays unchanged, since the cache is \costTbThousand to \costTbSevenThousand\% of the bytes a step reads and the GPU is busy for at most \profileBusyMax\% of it.
 
-On manga pages the time to the first token becomes the limit.
-It takes \tbPagesShareMin to \sbPagesHivShare\% of a speculative decoder's time, which holds \vispec to \tbPagesSpeedMin to \tbPagesSpeedMax times on \qwenS and \hivis to \sbPagesHivSpeedMin to \sbPagesHivSpeedMax times on \qwenL, and the next gains for multi-page inputs lie in prompt processing, where methods that reduce image tokens before the language model act.
+On multi-page prompts the time to the first token becomes the limiting factor.
+It takes \tbPagesShareMin to \sbPagesHivShare\% of the latency of speculative decoding, which limits \vispec to \tbPagesSpeedMin to \tbPagesSpeedMax times on \qwenS and \hivis to \sbPagesHivSpeedMin to \sbPagesHivSpeedMax times on \qwenL, and further speedups for multi-page inputs require faster prompt processing, the stage at which methods that reduce image tokens before the language model operate.
 
 \noindent\textbf{Limitations.}
-The two drafters come from separate training runs, \hivis reads several pages through our extension of its one-image rule, and every measurement runs at batch size one, where saved cache memory is not turned into throughput.
+The two draft models come from separate training runs, \hivis processes several pages through our extension of its single-image mask, and every measurement runs at batch size one, where the memory that eviction frees does not translate into throughput.

@@ -28,7 +28,7 @@
 % cache between the two phases
 \node[tgt, minimum width=2.0cm] (kv) at (10.2, -1.5) {KV cache};
 \draw[arr] (pre) -- node[lab, right] {writes} (kv);
-\node[cut] (ke) at (13.3, -1.5) {KV eviction keeps a fraction\\of each image's entries};
+\node[cut] (ke) at (13.3, -1.5) {KV eviction retains a fraction\\of each image's entries};
 \draw[cutarr] (ke) -- (kv);
 
 % decoding steps
@@ -45,10 +45,10 @@
 \draw[arr] (ver) -- (acc);
 \draw[arr] (first) -- (acc);
 \draw[arr] (acc.south) -- ++(0,-0.75) -| node[lab, below, pos=0.25] {next decoding step} (hdraft.south);
-\node[cut] (dp) at (1.75, -1.5) {draft pruning keeps a fraction\\of each image's features};
+\node[cut] (dp) at (1.75, -1.5) {draft pruning retains a fraction\\of each image's features};
 \draw[cutarr] (dp.east) -- (5.57, -1.5);
 \node[lab, anchor=east] at (3.45, -3.425) {decoding\\steps};
 \end{tikzpicture}
-\caption{\textbf{Where each method acts.} Prompt processing encodes the images and runs the target model once over the prompt, which ends at the first token. Each decoding step then drafts a tree of candidate tokens and verifies it with one pass of the target model, which reads its weights and the KV cache. \vispec compresses each image into two learned queries for its draft model, and \hivis removes the image tokens from its draft model's input. Dashed boxes mark the two forms of visual sparsity of \cref{sec:sparsity}, neither of which changes prompt processing.}
+\caption{\textbf{Stages at which each method acts.} Prompt processing encodes the images and runs the target model once over the prompt, up to the first token. Each decoding step then drafts a tree of candidate tokens and verifies it with one pass of the target model, which reads its weights and the KV cache. \vispec compresses each image into two learned queries for its draft model, and \hivis removes the image tokens from its draft model's input. Dashed boxes mark the two forms of visual sparsity (\cref{sec:sparsity}), and neither changes prompt processing.}
 \label{fig:method}
 \end{figure*}
