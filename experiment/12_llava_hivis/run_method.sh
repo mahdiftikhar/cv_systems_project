@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # One method of experiment 12 on the LLaVA-1.6 suite (TextVQA, GQA, MM-Vet), in its own run folder.
-# Usage: run_method.sh autoregressive|vispec|hivis   (run.sh calls it once per method)
+# Usage: [PROMPT_STYLE=long|short] run_method.sh autoregressive|vispec|hivis   (run.sh calls it once per method)
+# PROMPT_STYLE=long (the default) asks for explained answers on all three benchmarks. short asks for a
+# single word or phrase and covers TextVQA and GQA only, since MM-Vet has no short-answer form.
 # Run inside a GPU allocation after activating the cluster Python environment. The evidence
 # captured here (commit, status, diff, runner, packages, device report, CUDA check, metadata,
 # combined log, exit code and the EXIT-trap report) matches experiments 00 and 01.
@@ -17,7 +19,7 @@ cd "$repo_dir"
 # step 02 -- Take the method as the only argument; everything else comes from the environment.
 # ==========================================
 if [[ $# -ne 1 ]] || [[ "$1" != autoregressive && "$1" != vispec && "$1" != hivis ]]; then
-    echo "Usage: [BENCH_DIR=/absolute/path] [PYTHON_BIN=python] [DEPTH=3] [TOP_K=8] [TOTAL_TOKEN=30] [NUM_Q=2] $0 autoregressive|vispec|hivis" >&2
+    echo "Usage: [PROMPT_STYLE=long|short] [BENCH_DIR=/absolute/path] [PYTHON_BIN=python] [DEPTH=3] [TOP_K=8] [TOTAL_TOKEN=30] [NUM_Q=2] $0 autoregressive|vispec|hivis" >&2
     exit 2
 fi
 method="$1"
@@ -56,7 +58,12 @@ depth="${DEPTH:-3}"
 top_k="${TOP_K:-8}"
 total_token="${TOTAL_TOKEN:-30}"
 num_q="${NUM_Q:-2}"
-benchmarks=(textvqa gqa mmvet)
+prompt_style="${PROMPT_STYLE:-long}"
+case "$prompt_style" in
+    long) benchmarks=(textvqa gqa mmvet) ;;
+    short) benchmarks=(textvqa gqa) ;;
+    *) echo "PROMPT_STYLE must be long or short, got '$prompt_style'" >&2; exit 2 ;;
+esac
 
 # ==========================================
 # step 04 -- Check Python and create a unique run folder with Git and script snapshots.
@@ -64,7 +71,7 @@ benchmarks=(textvqa gqa mmvet)
 command -v "$python_bin" >/dev/null
 commit="$(git rev-parse HEAD)"
 mkdir -p "$experiment_dir/runs"
-run_dir="$(mktemp -d "$experiment_dir/runs/$(date -u +%Y%m%dT%H%M%SZ)_${commit:0:12}_${method}_XXXXXX")"
+run_dir="$(mktemp -d "$experiment_dir/runs/$(date -u +%Y%m%dT%H%M%SZ)_${commit:0:12}_${method}_${prompt_style}_XXXXXX")"
 printf '%s\n' "$commit" > "$run_dir/commit.txt"
 git status --short > "$run_dir/git-status.txt"
 git diff HEAD --binary > "$run_dir/tracked-changes.patch"
@@ -116,7 +123,7 @@ trap 'exit 143' TERM
     printf 'started_utc=%s\ncommit=%s\nhost=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$commit" "$(hostname)"
     printf 'base_model=%s\nspec_model=%s\nbench_dir=%s\ntemperature=%s\n' "$base_model" "$spec_dir" "$bench_dir" "$temperature"
     printf 'python=%s\nslurm_job_id=%s\nslurm_restart_count=%s\ncuda_visible_devices=%s\n' "$(command -v "$python_bin")" "${SLURM_JOB_ID:-unset}" "${SLURM_RESTART_COUNT:-0}" "${CUDA_VISIBLE_DEVICES:-unset}"
-    printf 'method=%s\n' "$label"
+    printf 'method=%s\nprompt_style=%s\n' "$label" "$prompt_style"
     if [[ "$method" != autoregressive ]]; then
         printf 'draft_method=%s\ndepth=%s\ntop_k=%s\ntotal_token=%s\n' "$method" "$depth" "$top_k" "$total_token"
     fi
@@ -170,8 +177,8 @@ for benchmark in "${benchmarks[@]}"; do
     # step 09 -- Add the benchmark-specific data folder for GQA or TextVQA.
     # ==========================================
     case "$benchmark" in
-        gqa) cmd+=(--data-folder "$bench_dir/gqa/") ;;
-        textvqa) cmd+=(--data-folder "$bench_dir/textvqa") ;;
+        gqa) cmd+=(--data-folder "$bench_dir/gqa/" --prompt-style "$prompt_style") ;;
+        textvqa) cmd+=(--data-folder "$bench_dir/textvqa" --prompt-style "$prompt_style") ;;
     esac
 
     # ==========================================

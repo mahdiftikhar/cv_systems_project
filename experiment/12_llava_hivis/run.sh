@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Experiment 12: autoregressive decoding, ViSpec and HiViS on LLaVA-1.6 Vicuna 7B in one allocation.
-# Usage: [METHOD_ORDER="autoregressive vispec hivis"] bash experiment/12_llava_hivis/run.sh
+# Usage: [PROMPT_STYLE=long|short] [METHOD_ORDER="autoregressive vispec hivis"] bash experiment/12_llava_hivis/run.sh
 # Each method gets its own run folder from run_method.sh, so every speedup compares run folders
 # of one job. METHOD_ORDER must name each of the three methods exactly once; repeated jobs rotate
 # it so that no method always runs first.

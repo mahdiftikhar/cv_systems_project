@@ -44,6 +44,12 @@ Status: **complete** (jobs 413310, 413222 and 413223, five complete attempts). A
   instead of downloading both archives. The server serves one connection at about 4 MB/s, and the
   evaluators read no other GQA file. The members are copied byte for byte, zipfile checks each CRC-32,
   and the manifest records each archive's size, ETag and request count.
+- `textvqa_prompt.py`, `gqa_prompt.py` and the four TextVQA and GQA evaluators: a
+  `--prompt-style {long,short}` flag. `long`, the default, keeps the explained-answer instruction
+  unchanged, and `short` uses "Answer the question using a single word or phrase.", the short-answer
+  instruction of the Qwen runs (`benchmarks.INSTRUCTIONS`). A CPU check confirmed that the long
+  instruction equals the previous text for both benchmarks. The runner passes `PROMPT_STYLE` on, and a
+  short run covers TextVQA and GQA only and records `prompt_style` in `metadata.txt` and its folder name.
 - New runners. `run_method.sh METHOD` runs one method on the three benchmarks into its own run folder,
   with the evidence capture of experiments 00 and 01 (commit, status, diff, runner, packages, device
   report, CUDA check, metadata, combined log, exit code and the EXIT-trap report). `run.sh` runs the three
@@ -111,7 +117,8 @@ Both jobs then ran all three methods again as attempt 3, which ended as `COMPLET
 therefore counts each complete attempt as one replicate, five in all. This rule was fixed after the jobs
 ended and before any result was tabulated.
 
-`PROMPT_STYLE` is required by `submit_ampere.sh` and has no effect on the LLaVA evaluators.
+`PROMPT_STYLE=long` gives the long-answer runs above, and `PROMPT_STYLE=short` the short-answer runs of
+[Short-answer runs](#short-answer-runs).
 
 ## Metrics
 
@@ -169,6 +176,36 @@ Accepted draft tokens per step agree to within 0.03 (3.0, 2.86 and 2.85 there ag
 2.82 here). The A6000 speedups are higher than the A100 ones (1.89, 1.54 and 1.70 there). The outputs
 equal to AR differ (81, 97 and 186 there against 74, 95 and 187 here), as fp16 kernels differ between
 the two GPU types.
+
+## Short-answer runs
+
+The long-answer runs leave the short-answer LLaVA rows of the final report to the teammates' A100 runs.
+These runs measure the same three methods with the short-answer instruction on TextVQA and GQA (MM-Vet
+has no short-answer form), on RTX A6000 GPUs, so that every LLaVA number of the report comes from this
+repository. Data, settings and runner are those above, with `PROMPT_STYLE=short`.
+
+Predictions, written before any short-answer run:
+
+1. **No speedup on short answers.** An answer of a few tokens leaves almost no decoding to accelerate.
+   Cutoff: the speedup of ViSpec and of HiViS is below 1.10 on both benchmarks in every replicate.
+2. **The first token dominates the latency.** Cutoff: the mean TTFT is at least 70% of the mean latency
+   of ViSpec and of HiViS on both benchmarks in every replicate.
+3. **Quality and outputs are unchanged.** Cutoff: the TextVQA accuracy and GQA exact match of each
+   speculative method are within 1.0 point of AR's, and at least 95 of 100 outputs equal AR, on both
+   benchmarks in every replicate.
+
+Run command, with the method order rotated as in the long-answer jobs:
+
+```bash
+for order in "hivis autoregressive vispec" "autoregressive vispec hivis" "vispec hivis autoregressive"; do
+  METHOD_ORDER="$order" PROMPT_STYLE=short CLUSTER_PARTITION=gpu \
+    SBATCH_EXTRA="--job-name=m12-short --cpus-per-task=4 --mem=48G --time=01:30:00" \
+    bash experiment/submit_ampere.sh experiment/12_llava_hivis
+done
+python -I experiment/12_llava_hivis/analyze.py --style short --jobs JOB1 JOB2 JOB3
+```
+
+Status: pending.
 
 ## Limitations
 
