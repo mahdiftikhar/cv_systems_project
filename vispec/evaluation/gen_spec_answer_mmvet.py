@@ -118,6 +118,7 @@ def get_model_answers(
             # load_in_8bit=True,
             device_map="auto",
             num_q=args.num_q,
+            draft_method=args.draft_method,
         )
     elif args.use_medusa:
         from ..model.spec_model_medusa import SpecModel
@@ -401,10 +402,15 @@ if __name__ == "__main__":
 
     parser.add_argument("--image-fc", type=bool, default=False)
     parser.add_argument("--use-ours", type=bool, default=False)
+    # Which draft the --use-ours SpecModel loads: ViSpec (default) or HiViS, whose draft
+    # reads no image tokens. --num-q applies to ViSpec only.
+    parser.add_argument("--draft-method", choices=("vispec", "hivis"), default="vispec")
     parser.add_argument("--num-q", type=int, default=2)
     parser.add_argument("--use-medusa", type=bool, default=False)
 
     args = parser.parse_args()
+    if args.draft_method == "hivis" and not args.use_ours:
+        parser.error("--draft-method hivis needs --use-ours True")
 
     args.model = args.base_model_path
     args.model_id = args.model_id + "-temperature-" + str(args.temperature)

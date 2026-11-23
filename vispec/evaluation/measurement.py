@@ -310,6 +310,8 @@ def write_runtime(answer_file, model):
         if hasattr(os, "sched_getaffinity")
         else None,
         "base_model_revision": getattr(model.base_model.config, "_commit_hash", None),
+        # "vispec" or "hivis" for spec_model_ours.SpecModel, None for the other wrappers.
+        "draft_method": getattr(model, "draft_method", None),
     }
     Path(answer_file).with_suffix(".runtime.json").write_text(
         json.dumps(payload, indent=2) + "\n"

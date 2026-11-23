@@ -23,7 +23,15 @@ MODELS = {
         "JLKang/ViSpec-llava-v1.6-vicuna-7b-hf",
         "ViSpec-llava-v1.6-vicuna-7b-hf",
     ),
+    # The released HiViS draft for the same target, used by experiment 12.
+    "hivis_draft": (
+        "Irisssme/HiViS-llava-v1.6-vicuna-7b-hf",
+        "HiViS-llava-v1.6-vicuna-7b-hf",
+    ),
 }
+# Revisions fixed in advance. Other LLaVA-suite models record the revision resolved on first
+# preparation, as before.
+MODEL_PINS = {"hivis_draft": "afe269b29b6276f6087d0189c9e0a2985f6d4aa2"}
 QWEN_MODELS = {
     "base": ("Qwen/Qwen2.5-VL-3B-Instruct", "Qwen2.5-VL-3B-Instruct"),
     "draft": (
@@ -376,7 +384,9 @@ def prepare_models(root, state):
     for key, (repo_id, directory) in MODELS.items():
         entry = state.setdefault("models", {}).setdefault(key, {"repo_id": repo_id})
         if "revision" not in entry:
-            entry["revision"] = HfApi().model_info(repo_id).sha
+            entry["revision"] = MODEL_PINS.get(key) or HfApi().model_info(repo_id).sha
+        if key in MODEL_PINS and entry["revision"] != MODEL_PINS[key]:
+            raise ValueError(f"{key} is pinned to {MODEL_PINS[key]}, manifest has {entry['revision']}")
             atomic_json(root / ".preparation/assets.json", state)
         path = root / "models" / directory
         snapshot_download(repo_id, revision=entry["revision"], local_dir=str(path))

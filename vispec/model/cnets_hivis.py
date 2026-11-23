@@ -19,6 +19,8 @@
 #   prune_image_tokens uses it (hivis/model/utils_hivis.py imports it at line 8).
 # - Added after the copied code: the HiViSDraft adapter and load_hivis_draft. They let this
 #   repository's unchanged tree loop (vispec/model/utils.py) drive the HiViS drafter.
+#   The adapter also takes LLaVA targets through HiViS's LLaVA path (utils_hivis.py
+#   lines 366-374), removing the image token 32000 only.
 # Apart from these changes, the copied lines are unchanged.
 #
 # coding=utf-8
@@ -1126,6 +1128,13 @@ HIVIS_VIDEO_TOKEN_ID = 151656
 # <|vision_end|>, which multi_image_mask uses to find where each image ends.
 HIVIS_VISION_END_ID = 151653
 POSITION_MODES = ("original", "pruned")
+# For a LLaVA target HiViS calls prune_image_tokens without text positions
+# (hivis/model/utils_hivis.py lines 366-374). That keeps every token except the LLaVA image
+# token, the function's default image_token_id 32000, and the copied topK_genrate then gives
+# the kept tokens the positions 0 .. P-1, which is position_mode "pruned".
+HIVIS_LLAVA_IMAGE_TOKEN_ID = 32000
+HIVIS_LLAVA_ARCHITECTURES = ("LlavaNextForConditionalGeneration", "LlavaForConditionalGeneration")
+HIVIS_TARGETS = ("qwen2_5_vl", "llava")
 
 
 def multi_image_mask(input_ids: torch.Tensor):
@@ -1200,6 +1209,11 @@ class HiViSDraft(Model):
     it is the first instruction token, as with one image placed first. HiViS was trained and
     released for one image per prompt, so several images are an extension of it.
 
+    With a LLaVA target (``target="llava"``) the draft follows HiViS's LLaVA path instead. It
+    removes every LLaVA image token (id 32000) and nothing else, so the text around the image
+    stays, and the kept tokens take the positions ``0 .. P-1`` (``position_mode`` is
+    ``"pruned"`` for every LLaVA draft), which leaves ``add`` at 0 as in HiViS.
+
     The class attribute ``position_mode`` is ``"original"``. Setting it to ``"pruned"`` gives
     the kept prompt tokens the positions ``0 .. P-1`` instead, so ``add`` is 0. Only a
     position ablation sets it.
@@ -1223,14 +1237,25 @@ class HiViSDraft(Model):
         vision_start_id,
         image_token_id,
         video_token_id,
+        target="qwen2_5_vl",
     ):
+        if target not in HIVIS_TARGETS:
+            raise ValueError(f"target must be one of {HIVIS_TARGETS}, got {target!r}")
         given = (vision_start_id, image_token_id, video_token_id)
-        expected = (HIVIS_VISION_START_ID, HIVIS_IMAGE_TOKEN_ID, HIVIS_VIDEO_TOKEN_ID)
-        if given != expected:
-            raise ValueError(
-                "the HiViS draft needs the Qwen2.5-VL token ids (vision start, image pad, "
-                f"video pad) = {expected}, got {given}"
-            )
+        if target == "llava":
+            expected = (None, HIVIS_LLAVA_IMAGE_TOKEN_ID, None)
+            if given != expected:
+                raise ValueError(
+                    "the HiViS draft for a LLaVA target needs the image token id "
+                    f"{HIVIS_LLAVA_IMAGE_TOKEN_ID} and no vision start or video ids, got {given}"
+                )
+        else:
+            expected = (HIVIS_VISION_START_ID, HIVIS_IMAGE_TOKEN_ID, HIVIS_VIDEO_TOKEN_ID)
+            if given != expected:
+                raise ValueError(
+                    "the HiViS draft needs the Qwen2.5-VL token ids (vision start, image pad, "
+                    f"video pad) = {expected}, got {given}"
+                )
         super().__init__(
             config,
             bias=bias,
@@ -1240,6 +1265,9 @@ class HiViSDraft(Model):
             threshold=threshold,
             residual_count=residual_count,
         )
+        self.target = target
+        if target == "llava":
+            self.position_mode = "pruned"
         self.vision_start_id = vision_start_id
         self.image_token_id = image_token_id
         self.video_token_id = video_token_id
@@ -1258,18 +1286,25 @@ class HiViSDraft(Model):
     def keep_mask(self, prompt_ids, image_mask=None):
         """HiViS's keep mask for one prompt row, after the guards.
 
-        ``prompt_ids`` is 1-D, the prompt without the first generated token. With at most one
-        image the mask is HiViS's ``build_mask``, and with several it is ``multi_image_mask``,
-        the same rule for each image. Raises ValueError for any video pad and for an image
-        position outside the removed spans. The image positions are those of ``image_mask``
+        ``prompt_ids`` is 1-D, the prompt without the first generated token. For a Qwen2.5-VL
+        target with at most one image the mask is HiViS's ``build_mask``, and with several it
+        is ``multi_image_mask``, the same rule for each image. For a LLaVA target it keeps every
+        token that is not the image token, as HiViS's ``prune_image_tokens`` does without text
+        positions. Raises ValueError for any video pad and for an image position outside the
+        removed spans. The image positions are those of ``image_mask``
         (when given, one flag per prompt token) and the image pads in ``prompt_ids``.
         """
         if prompt_ids.dim() != 1:
             raise ValueError(f"prompt_ids must be 1-D, got shape {tuple(prompt_ids.shape)}")
-        videos = int((prompt_ids == self.video_token_id).sum())
-        if videos:
-            raise ValueError(f"the HiViS draft takes no video, but the prompt has {videos} video pads")
-        keep = multi_image_mask(prompt_ids)
+        if self.target == "llava":
+            keep = prompt_ids != self.image_token_id
+        else:
+            videos = int((prompt_ids == self.video_token_id).sum())
+            if videos:
+                raise ValueError(
+                    f"the HiViS draft takes no video, but the prompt has {videos} video pads"
+                )
+            keep = multi_image_mask(prompt_ids)
         image_positions = {"image pad ids": prompt_ids == self.image_token_id}
         if image_mask is not None:
             image_mask = image_mask.reshape(-1)
@@ -1376,7 +1411,8 @@ def load_hivis_draft(config_path, state_dict, total_token, depth, top_k, thresho
 
     ``residual_count`` comes from ``state_dict["residual"]``, as in HiViS's
     ``hivis/model/model_hivis.py`` lines 95-97, and the token ids from the target config
-    ``base_config``. ``bias`` is read from the config file as ``SpecModel`` reads it for the
+    ``base_config``. A LLaVA or LLaVA-NeXT target config selects the LLaVA path (image token
+    ``image_token_index``), and any other config must carry the Qwen2.5-VL ids. ``bias`` is read from the config file as ``SpecModel`` reads it for the
     ViSpec draft.
     """
     if state_dict is None or "residual" not in state_dict:
@@ -1384,11 +1420,26 @@ def load_hivis_draft(config_path, state_dict, total_token, depth, top_k, thresho
             "the HiViS draft needs a checkpoint with a 'residual' tensor; "
             f"none was found (config {config_path})"
         )
-    vision_end_id = getattr(base_config, "vision_end_token_id", None)
-    if vision_end_id != HIVIS_VISION_END_ID:
-        raise ValueError(
-            f"the HiViS draft needs the Qwen2.5-VL vision end id {HIVIS_VISION_END_ID}, "
-            f"got {vision_end_id}"
+    architecture = (getattr(base_config, "architectures", None) or [None])[0]
+    if architecture in HIVIS_LLAVA_ARCHITECTURES:
+        target = "llava"
+        token_ids = dict(
+            vision_start_id=None,
+            image_token_id=getattr(base_config, "image_token_index", None),
+            video_token_id=None,
+        )
+    else:
+        target = "qwen2_5_vl"
+        vision_end_id = getattr(base_config, "vision_end_token_id", None)
+        if vision_end_id != HIVIS_VISION_END_ID:
+            raise ValueError(
+                f"the HiViS draft needs the Qwen2.5-VL vision end id {HIVIS_VISION_END_ID}, "
+                f"got {vision_end_id}"
+            )
+        token_ids = dict(
+            vision_start_id=getattr(base_config, "vision_start_token_id", None),
+            image_token_id=getattr(base_config, "image_token_id", None),
+            video_token_id=getattr(base_config, "video_token_id", None),
         )
     config = EConfig.from_pretrained(config_path)
     with open(config_path, "r") as f:
@@ -1402,9 +1453,8 @@ def load_hivis_draft(config_path, state_dict, total_token, depth, top_k, thresho
         top_k=top_k,
         threshold=threshold,
         residual_count=state_dict["residual"].shape[0],
-        vision_start_id=getattr(base_config, "vision_start_token_id", None),
-        image_token_id=getattr(base_config, "image_token_id", None),
-        video_token_id=getattr(base_config, "video_token_id", None),
+        target=target,
+        **token_ids,
     )
     draft.load_state_dict(state_dict, strict=True)
     return draft
