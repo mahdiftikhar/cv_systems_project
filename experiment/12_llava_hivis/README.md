@@ -199,11 +199,14 @@ Run command, with the method order rotated as in the long-answer jobs:
 ```bash
 for order in "hivis autoregressive vispec" "autoregressive vispec hivis" "vispec hivis autoregressive"; do
   METHOD_ORDER="$order" PROMPT_STYLE=short CLUSTER_PARTITION=gpu \
-    SBATCH_EXTRA="--job-name=m12-short --cpus-per-task=4 --mem=48G --time=01:30:00" \
+    SBATCH_EXTRA="--job-name=m12-short --cpus-per-task=4 --mem=30G --time=01:30:00" \
     bash experiment/submit_ampere.sh experiment/12_llava_hivis
 done
 python -I experiment/12_llava_hivis/analyze.py --style short --jobs JOB1 JOB2 JOB3
 ```
+
+The memory request is 30G, since the long-answer jobs peaked at 20 to 24 GB resident memory, and a
+smaller request fits the partly used A6000 nodes.
 
 Status: pending.
 
