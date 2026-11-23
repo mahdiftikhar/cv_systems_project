@@ -6,8 +6,7 @@
 
 \noindent\textbf{Models.}
 The main target is \qwenS~\cite{bai2025qwen25vl} with the released \vispec draft model for it.
-On \qwenL we compare the released \vispec and \hivis draft models for that target.
-A separate set of runs pairs \llava with Vicuna 7B~\cite{liu2024llavanext} and its \vispec draft model.
+On \qwenL and on \llava with Vicuna 7B~\cite{liu2024llavanext} we compare the released \vispec and \hivis draft models for each target.
 
 \noindent\textbf{Single images.}
 The Qwen models answer 100 TextVQA questions~\cite{singh2019textvqa}, drawn by a seeded shuffle of the validation set, and caption 100 images of the COCO Karpathy test split~\cite{chen2015coco,karpathy2015deep}.
@@ -24,10 +23,10 @@ We score each summary against the narration of its pages with ROUGE-1~\cite{lin2
 The pages are credited to Yen Press, their English publisher, and are used for non-commercial research only.
 
 \noindent\looseness=-1\textbf{Decoding and timing.} 
-All runs decode greedily in bf16 at batch size one with at most 1,024 new tokens, and the draft tree has depth 3, eight candidates per node and 30 tokens in total.
-Each Qwen job runs on one NVIDIA RTX A6000 with 48\,GB and runs AR and the speculative decoders in sequence, and every speedup divides the mean AR latency by the mean latency of the speculative decoder in the same job.
+All runs decode greedily at batch size one with at most 1,024 new tokens, and the draft tree has depth 3, eight candidates per node and 30 tokens in total.
+The Qwen targets run in bf16 and \llava in fp16, the precision of its released weights.
+Each job runs on one NVIDIA RTX A6000 with 48\,GB and runs AR and the speculative decoders in sequence, and every speedup divides the mean AR latency by the mean latency of the speculative decoder in the same job.
 Repeated jobs with identical outputs give the spread between jobs, which we report as a range.
-The \llava runs were made on NVIDIA A100 GPUs with the same decoding settings.
 
 \subsection{Speedup and output exactness}
 \label{sec:exactness}
@@ -42,13 +41,13 @@ The \llava runs were made on NVIDIA A100 GPUs with the same decoding settings.
 \end{figure}
 
 \noindent\looseness=-1\textbf{Long answers.} 
-Across all three targets the speculative decoders run long answers at about twice the speed of AR (\cref{tab:main}).
+Across all three targets the speculative decoders run long answers at roughly two to three times the speed of AR (\cref{tab:main}).
 On \qwenS, \vispec is \tbLongTextvqaSpeedMin to \tbLongTextvqaSpeedMax times faster than AR on long TextVQA answers and \tbLongCocoSpeedMin to \tbLongCocoSpeedMax times on long captions, with \tbLongTextvqaAccept and \tbLongCocoAccept accepted draft tokens per step.
-On \qwenL the two draft models reach \sbLongTextvqaVisSpeedMin to \sbLongCocoHivSpeedMax times, and on \llava \vispec reaches \llavaLongGqaSpeedup to \llavaLongTextvqaSpeedup times across its three benchmarks.
+On \qwenL the two draft models reach \sbLongTextvqaVisSpeedMin to \sbLongCocoHivSpeedMax times, and on \llava they reach \llavaLongSpeedMin to \llavaLongSpeedMax times across three benchmarks.
 
 \noindent\textbf{Short answers.}
 Short answers yield no speedup.
-On short TextVQA answers \vispec runs at \tbShortTextvqaSpeedMin times the speed of AR on \qwenS, because the time to the first token is \tbShortTextvqaShare\% of its latency, and the same holds for \hivis on \qwenL and for \llava, where the first token takes \llavaShortFirstShareMin to \llavaShortFirstShareMax\% of the time.
+On short TextVQA answers \vispec runs at \tbShortTextvqaSpeedMin times the speed of AR on \qwenS, because the time to the first token is \tbShortTextvqaShare\% of its latency, and the same holds for \hivis on \qwenL and for both draft models on \llava, where the first token takes \llavaShortFirstShareMin to \llavaShortFirstShareMax\% of the time.
 Short captions are long enough for a speedup of \tbShortCocoSpeedMin on \qwenS.
 
 \noindent\looseness=-1\textbf{Speedup and the share of prompt processing.}
@@ -65,7 +64,7 @@ Long answers spend under a tenth of their AR time before the first token, short 
 
 \noindent\textbf{Exactness.}
 In full precision every speculative decoder reproduces AR token for token, in \fpeAll of \fpqAll replayed samples across both Qwen targets, three eviction settings and the multi-page prompts.
-In bf16 the outputs often differ, on long answers more than on short ones, because a single changed token conditions all later tokens on a different prefix.
+In bf16 and fp16 the outputs often differ, on long answers more than on short ones, because a single changed token conditions all later tokens on a different prefix.
 The divergence diagnosis finds the cause at the first differing token (\cref{fig:margins}).
 Of \diagCasesAll first differences, \diagNearAll are near-ties with a bf16 margin of at most 0.5 logits and a median of \diagNearMedian.
 The remaining \diagOtherAll are one token of one multi-page prompt that \vispec and \hivis on \qwenL both choose over AR's token.
@@ -79,6 +78,7 @@ Short-answer quality confirms that these changes do not degrade the answers, wit
 On \qwenL, \hivis is at least as fast as \vispec although no image token enters its draft model.
 It runs \sbLongCocoHovMin to \sbLongCocoHovMax times faster than \vispec on long captions, and \sbLongTextvqaHovMin to \sbLongTextvqaHovMax times on long TextVQA answers, which is within the spread between jobs.
 On long captions it accepts \sbLongCocoHivAccept draft tokens per step against \sbLongCocoVisAccept at nearly the same step time, \sbCocoHivStep against \sbCocoVisStep\,ms, so each output token costs \sbCocoHivTpot instead of \sbCocoVisTpot\,ms.
+On \llava it accepts more draft tokens per step than \vispec on all three benchmarks, up to \llavaLongGqaHivAccept against \llavaLongGqaVisAccept on GQA, while the median ratio of their latencies is \llavaLongHovMedianMin to \llavaLongHovMedianMax.
 The target's hidden states can therefore supply the visual information that the draft model requires.
 The two draft models are separately trained checkpoints, so the comparison covers each draft model as a whole and not its visual input alone.
 

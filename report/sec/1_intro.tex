@@ -33,7 +33,7 @@ We define a \textbf{multi-page summarization} task on \rvp, an extension of Re:V
 
 \noindent In summary, our contributions are:
 \begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
-\item \looseness=-1 A controlled comparison of autoregressive decoding with the \vispec draft model on \llava, \qwenS and \qwenL and with \hivis on \qwenL, over single-image question answering and captioning in a short-answer and a long-answer style and over multi-page summarization. Every speedup compares two methods within one GPU allocation, and every Qwen run records its commit, device and prompt fingerprints.
+\item \looseness=-1 A controlled comparison of autoregressive decoding with the \vispec draft model on \qwenS and with the \vispec and \hivis draft models on \qwenL and \llava, over single-image question answering and captioning in a short-answer and a long-answer style and over multi-page summarization. Every speedup compares two methods within one GPU allocation, and every run records its commit, device and prompt fingerprints.
 \item An exactness protocol for speculative decoding in half precision. It decodes sampled prompts in full precision and replays the first differing token of every output that departs from autoregressive decoding, labelling each as a near-tie or an unexplained difference.
 \item A study of visual sparsity inside speculative decoding, with draft pruning, KV eviction and both together at four retention budgets under a spatial and an attention-based selection policy, together with the bytes read per decoding step and a profile of the time composition of that step.
 \item A multi-image extension of \hivis and a summarization task on \rvp that measures speculative decoding on prompts of several thousand image tokens.

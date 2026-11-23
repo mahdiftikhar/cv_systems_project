@@ -21,9 +21,9 @@ Date & AR & \vispec & \hivis & \vispec & \hivis & TTFT \% \\
 \end{table}
 
 \noindent\textbf{Prompts.}
-Every Qwen prompt begins with the same system turn, ``A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.''
+Every prompt begins with the same system turn, ``A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions.''
 \Cref{tab:prompts} lists the instruction of each benchmark and style.
-On single images the image follows the instruction, and in a multi-page prompt the pages come first, in reading order, followed by the instruction.
+On single images the Qwen prompts place the image after the instruction and the \llava chat template places it before the question, and in a multi-page prompt the pages come first, in reading order, followed by the instruction.
 
 \begin{table}[h]
 \centering
@@ -34,6 +34,8 @@ Benchmark and style & Instruction \\
 \midrule
 TextVQA, long & Perform an OCR task on the provided image. Please extract the text accurately and provide a detailed explanation of the process. Ensure the response is comprehensive and well-structured. \\
 TextVQA, short & Answer the question using a single word or phrase. \\
+GQA and MM-Vet, long & Please answer with an explanation. \\
+GQA, short & Answer the question using a single word or phrase. \\
 COCO, long & Please provide a detailed description of the given image. \\
 COCO, short & Provide a one-sentence caption for the provided image. \\
 Multi-page prompt & Summarize the story told in these manga pages, in order. \\
@@ -44,7 +46,7 @@ Multi-page prompt & Summarize the story told in these manga pages, in order. \\
 \end{table}
 
 \noindent\textbf{Image resolution.}
-Single images are limited to $1280 \times 28 \times 28$ pixels.
+On the Qwen targets single images are limited to $1280 \times 28 \times 28$ pixels, and \llava uses the default image processor of its released checkpoint.
 Manga pages are limited to $1200 \times 28 \times 28$ pixels, so that the longest multi-page prompt, the 1,024 new tokens and the draft tree fit within the 8,192 positions of the \vispec draft model's rotary table for \qwenS.
 Each page passes through the vision encoder in its own call.
 
@@ -53,10 +55,10 @@ Every Qwen run sizes the KV cache for each sample, to hold the kept prompt, the 
 Live KV is the arithmetic size of that cache at the end of a sample.
 
 \noindent\textbf{Software.}
-All Qwen runs use PyTorch 2.7.0 with CUDA 12.8, Transformers 4.51.3 and the released checkpoints at fixed revisions.
+All runs use PyTorch 2.7.0 with CUDA 12.8, Transformers 4.51.3 and the released checkpoints at fixed revisions.
 
 \noindent\textbf{Runs.}
-\Cref{tab:jobs-single,tab:jobs-pages} list every Qwen job whose timings enter the report, one row for each benchmark, style and job, with the date it ran.
+\Cref{tab:jobs-single,tab:jobs-pages} list every job whose timings enter the report, one row for each benchmark, style and job, with the date it ran.
 Each job ran on one pinned GPU, and the outputs of each method are token-identical across the jobs of one row group.
 
 \FloatBarrier

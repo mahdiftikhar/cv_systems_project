@@ -39,7 +39,9 @@ The \vispec draft model reads each image through an adaptor whose output is $q$ 
 
 \noindent\textbf{\hivis.}
 The \hivis draft model receives the prompt with each image span removed, that is the vision start token, the image tokens, the vision end token and the token after it~\cite{xie2025hivis}.
-The remaining tokens retain their original positions, and the target's hidden states, which the draft model receives at every step, convey the image.
+On \qwenL the remaining tokens retain their original positions.
+On \llava, whose prompts have no such delimiters, the released code removes only the image tokens and numbers the remaining tokens consecutively, and we follow it.
+In both cases the hidden states of the target model, which the draft model receives at every step, convey the image.
 The released mask removes exactly one image.
 We apply the same rule to every image in the prompt and route a prompt with one image through the released mask unchanged, which reproduces the single-image outputs exactly.
 In a multi-page prompt the images are contiguous, so the draft model receives the system turn, the user header, the instruction without its first token and the assistant header, which is identical text for every prompt.
