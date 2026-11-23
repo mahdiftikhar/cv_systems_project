@@ -5,6 +5,7 @@ import ast
 import fcntl
 import hashlib
 import importlib
+import io
 import json
 import os
 import re
@@ -314,6 +315,185 @@ def extract_images(archive_path, destination):
     )
 
 
+class RemoteZipView(io.RawIOBase):
+    """A read-only, seekable view of a remote archive through HTTP Range requests.
+
+    zipfile reads the central directory and single members through it, so a few members of a
+    large archive arrive without the rest. Reads are served from 256 KiB blocks, and each read
+    fetches its missing blocks in one request, which the server must answer with exactly the
+    requested Content-Range. If-Range on the ETag fails the request if the archive changes.
+    Requests run one at a time, because downloads.cs.stanford.edu answers a second concurrent
+    connection with 503; a 503 or network error is retried after a pause.
+    """
+
+    BLOCK = 256 * 1024
+    MAX_CACHED_BLOCKS = 256
+    HEADERS = {"User-Agent": "cv-systems-preparation/1"}
+
+    def __init__(self, url):
+        super().__init__()
+        self.url = url
+        response = self._open(Request(url, method="HEAD", headers=self.HEADERS))
+        with response:
+            if response.headers.get("Accept-Ranges") != "bytes":
+                raise ValueError(f"{url} does not accept byte ranges")
+            self.size = int(response.headers["Content-Length"])
+            self.etag = response.headers.get("ETag")
+            self.last_modified = response.headers.get("Last-Modified")
+        self.position = 0
+        self.blocks = {}
+        self.requests = 0
+        self.bytes_fetched = 0
+
+    def _open(self, request):
+        for attempt in range(8):
+            try:
+                return urlopen(request, timeout=120)
+            except (HTTPError, URLError, TimeoutError) as error:
+                if isinstance(error, HTTPError) and error.code != 503:
+                    raise
+                if attempt == 7:
+                    raise
+                time.sleep(min(60, 5 * 2**attempt))
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.position
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self.position, io.SEEK_END: self.size}[whence]
+        self.position = base + offset
+        if self.position < 0:
+            raise ValueError("negative seek position")
+        return self.position
+
+    def _fetch(self, first, last):
+        start = first * self.BLOCK
+        end = min((last + 1) * self.BLOCK, self.size) - 1
+        headers = dict(self.HEADERS, Range=f"bytes={start}-{end}")
+        if self.etag:
+            headers["If-Range"] = self.etag
+        with self._open(Request(self.url, headers=headers)) as response:
+            expected = f"bytes {start}-{end}/{self.size}"
+            if response.status != 206 or response.headers.get("Content-Range") != expected:
+                raise ValueError(
+                    f"{self.url} answered {response.status} "
+                    f"{response.headers.get('Content-Range')!r} to bytes={start}-{end}; "
+                    "the archive may have changed"
+                )
+            data = response.read()
+        if len(data) != end - start + 1:
+            raise ValueError(f"{self.url} returned {len(data)} bytes for bytes={start}-{end}")
+        self.requests += 1
+        self.bytes_fetched += len(data)
+        if len(self.blocks) > self.MAX_CACHED_BLOCKS:
+            self.blocks.clear()
+        for index in range(first, last + 1):
+            offset = (index - first) * self.BLOCK
+            self.blocks[index] = data[offset : offset + self.BLOCK]
+
+    def read(self, size=-1):
+        if size is None or size < 0:
+            size = self.size - self.position
+        size = min(size, self.size - self.position)
+        if size <= 0:
+            return b""
+        first = self.position // self.BLOCK
+        last = (self.position + size - 1) // self.BLOCK
+        missing = [index for index in range(first, last + 1) if index not in self.blocks]
+        if missing:
+            self._fetch(missing[0], missing[-1])
+        data = b"".join(self.blocks[index] for index in range(first, last + 1))
+        offset = self.position - first * self.BLOCK
+        chunk = data[offset : offset + size]
+        self.position += len(chunk)
+        return chunk
+
+    def readinto(self, buffer):
+        chunk = self.read(len(buffer))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+    def record(self):
+        return {
+            "url": self.url,
+            "size": self.size,
+            "etag": self.etag,
+            "last_modified": self.last_modified,
+            "range_requests": self.requests,
+            "bytes_fetched": self.bytes_fetched,
+        }
+
+
+def write_member(archive, item, target):
+    """Copy one archive member to ``target`` atomically; zipfile checks its CRC-32."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".extract.part")
+    with archive.open(item) as source, temporary.open("wb") as output:
+        shutil.copyfileobj(source, output)
+    temporary.replace(target)
+
+
+def remote_extract_member(url, filename, destination):
+    """Extract the one member named ``filename`` from a remote archive, as extract_member does."""
+    if destination.is_file() and destination.stat().st_size > 0:
+        print(f"Reusing {destination}", flush=True)
+        return None
+    view = RemoteZipView(url)
+    with ZipFile(view) as archive:
+        matches = [
+            item for item in archive.infolist() if Path(item.filename).name == filename
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {filename} in {url}, found {len(matches)}")
+        write_member(archive, matches[0], destination)
+    print(f"Extracted {filename} from {url} with {view.requests} range requests", flush=True)
+    return view.record()
+
+
+def remote_extract_images(url, names, destination):
+    """Extract only the images in ``names`` from a remote archive into ``destination``.
+
+    The members are those of extract_images, flattened to their base names, and the whole
+    archive must hold each base name once. A file already present with the member's size is
+    kept. Raises ValueError if any requested image is missing from the archive.
+    """
+    destination.mkdir(parents=True, exist_ok=True)
+    view = RemoteZipView(url)
+    extracted = 0
+    with ZipFile(view) as archive:
+        members = {}
+        for item in archive.infolist():
+            name = Path(item.filename)
+            if item.is_dir() or name.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+                continue
+            if name.name in members:
+                raise ValueError(f"Duplicate image basename in archive: {name.name}")
+            members[name.name] = item
+        missing = sorted(set(names) - set(members))
+        if missing:
+            raise ValueError(f"{len(missing)} requested images are not in {url}: {missing[:5]}")
+        wanted = sorted((members[name] for name in set(names)), key=lambda item: item.header_offset)
+        for item in wanted:
+            target = destination / Path(item.filename).name
+            if target.is_file() and target.stat().st_size == item.file_size:
+                continue
+            write_member(archive, item, target)
+            extracted += 1
+    print(
+        f"Images ready: {destination} ({len(wanted)} requested of {len(members)} in the archive; "
+        f"{extracted} extracted this run with {view.requests} range requests, "
+        f"{view.bytes_fetched / 2**20:.1f} MiB)",
+        flush=True,
+    )
+    return dict(view.record(), archive_images=len(members), requested_images=len(wanted))
+
+
 def validate_benchmarks(root):
     bench = root / "bench_data"
     text = json.loads((bench / "textvqa/TextVQA_0.5.1_val.json").read_text())
@@ -402,20 +582,9 @@ def prepare_data(root):
     download_http(
         SOURCES["textvqa_json"], bench / "textvqa/TextVQA_0.5.1_val.json", "json"
     )
-    for key, archive_name, image_dir in [
-        ("textvqa_images", "textvqa-images.zip", bench / "textvqa/train_images"),
-        ("gqa_images", "gqa-images.zip", bench / "gqa/images"),
-    ]:
-        archive = downloads / archive_name
-        download_http(SOURCES[key], archive, "zip")
-        extract_images(archive, image_dir)
-    archive = downloads / "gqa-questions.zip"
-    download_http(SOURCES["gqa_questions"], archive, "zip")
-    extract_member(
-        archive,
-        "testdev_balanced_questions.json",
-        bench / "gqa/testdev_balanced_questions.json",
-    )
+    archive = downloads / "textvqa-images.zip"
+    download_http(SOURCES["textvqa_images"], archive, "zip")
+    extract_images(archive, bench / "textvqa/train_images")
     prompts = downloads / "llava-eval.zip"
     download_prompts(prompts)
     extract_member(
@@ -423,12 +592,28 @@ def prepare_data(root):
         "llava_gqa_testdev_balanced.jsonl",
         bench / "gqa/llava_gqa_testdev_balanced.jsonl",
     )
+    # The GQA archives sit on a server that serves one connection at about 4 MB/s. The
+    # evaluators read only the test-dev balanced questions and their images, so those members
+    # are read from the archives by byte ranges, byte for byte, instead of downloading 21 GiB.
+    remote = {}
+    remote["gqa_questions"] = remote_extract_member(
+        SOURCES["gqa_questions"],
+        "testdev_balanced_questions.json",
+        bench / "gqa/testdev_balanced_questions.json",
+    )
+    with (bench / "gqa/llava_gqa_testdev_balanced.jsonl").open() as stream:
+        names = {json.loads(line)["image"] for line in stream if line.strip()}
+    remote["gqa_images"] = remote_extract_images(
+        SOURCES["gqa_images"], names, bench / "gqa/images"
+    )
     download_http(
         SOURCES["textvqa_evaluator"],
         root / "tools/downloaded/m4c_evaluator.py",
         "python",
     )
-    return validate_benchmarks(root)
+    counts = validate_benchmarks(root)
+    counts["gqa_remote_members"] = remote
+    return counts
 
 
 def prepare_textvqa(root):
