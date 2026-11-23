@@ -1,12 +1,14 @@
-"""Tabulate experiment 12: AR, ViSpec and HiViS on LLaVA-1.6, per job and benchmark.
+"""Tabulate experiment 12: AR, ViSpec and HiViS on LLaVA-1.6, per replicate and benchmark.
 
 Usage: python -I experiment/12_llava_hivis/analyze.py [--out DIR] [--jobs 413310 413222 413223]
 
-Reads the run folders under experiment/12_llava_hivis/runs (git-ignored), keeps for each Slurm job
-the attempt (slurm_restart_count) in which all three methods finished with exit code 0, and writes
-results.json and results.md to --out. Each speedup divides the same-attempt AR mean latency by the
-method's mean latency. "Same as AR" counts questions whose saved output token ids equal AR's; the
-input-id fingerprints of the three methods must agree question by question.
+Reads the run folders under experiment/12_llava_hivis/runs (git-ignored). A replicate is one Slurm
+job and one attempt (slurm_restart_count) in which all three methods finished with exit code 0, so a
+requeued job can give more than one replicate. Writes results.json and results.md to --out. Each
+speedup divides the same-replicate AR mean latency by the method's mean latency. "Same as AR" counts
+questions whose saved output token ids equal AR's, and the input-id fingerprints of the three methods
+must agree question by question. The README predictions are scored in every replicate, and each
+holds only when it holds in all of them.
 """
 
 import argparse
@@ -19,6 +21,8 @@ HERE = Path(__file__).resolve().parent
 METHODS = {"autoregressive": "AR", "vispec_speculative": "ViSpec", "hivis_speculative": "HiViS"}
 BENCHMARKS = ("textvqa", "gqa", "mmvet")
 RESULT_NAMES = {"autoregressive": "baseline_llava", "vispec_speculative": "draft_llava", "hivis_speculative": "hivis_llava"}
+# Prediction 3 of the README: outputs token-identical to AR, per benchmark, for each method.
+SAME_AS_AR_CUTOFF = {"textvqa": 75, "gqa": 75, "mmvet": 160}
 
 
 def metadata(run):
@@ -75,26 +79,19 @@ def complete_attempts(runs_dir, jobs):
         if meta.get("exit_code") != "0" or meta.get("method") not in METHODS:
             continue
         groups[(job, attempt)][meta["method"]] = (run, meta)
-    chosen = {}
-    for (job, attempt), methods in groups.items():
-        if len(methods) == len(METHODS):
-            if job in chosen:
-                raise ValueError(f"job {job} has two complete attempts")
-            chosen[job] = (attempt, methods)
-    return chosen
+    return {key: methods for key, methods in groups.items() if len(methods) == len(METHODS)}
 
 
 def analyse(jobs, out):
     chosen = complete_attempts(HERE / "runs", set(jobs))
-    missing = [job for job in jobs if job not in chosen]
-    results = {"jobs": {}, "missing_jobs": missing}
-    for job in jobs:
-        if job not in chosen:
-            continue
-        attempt, methods = chosen[job]
+    missing = [job for job in jobs if not any(key[0] == job for key in chosen)]
+    results = {"replicates": {}, "missing_jobs": missing}
+    for job, attempt in sorted(chosen, key=lambda key: (jobs.index(key[0]), int(key[1]))):
+        methods = chosen[(job, attempt)]
         commits = {meta["commit"] for _, meta in methods.values()}
         hosts = {meta["host"] for _, meta in methods.values()}
         job_entry = {
+            "job": job,
             "attempt": attempt,
             "commit": sorted(commits),
             "host": sorted(hosts),
@@ -136,12 +133,13 @@ def analyse(jobs, out):
                 rows["hivis_speculative"][k]["ids"] == rows["vispec_speculative"][k]["ids"] for k in keys
             )
             job_entry["benchmarks"][benchmark] = entry
-        results["jobs"][job] = job_entry
+        results["replicates"][f"{job}/{attempt}"] = job_entry
+    results["predictions"] = score_predictions(results["replicates"])
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-    lines = ["| Job | Benchmark | AR (s) | ViSpec (s) | HiViS (s) | ViSpec speedup | HiViS speedup | HiViS / ViSpec | Accepted per step, ViSpec / HiViS | Same as AR, ViSpec / HiViS | TTFT AR (s) |",
+    lines = ["| Job/attempt | Benchmark | AR (s) | ViSpec (s) | HiViS (s) | ViSpec speedup | HiViS speedup | HiViS / ViSpec | Accepted per step, ViSpec / HiViS | Same as AR, ViSpec / HiViS | TTFT AR (s) |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |"]
-    for job, job_entry in results["jobs"].items():
+    for job, job_entry in results["replicates"].items():
         for benchmark, e in job_entry["benchmarks"].items():
             n = e["questions"]
             lines.append(
@@ -152,8 +150,45 @@ def analyse(jobs, out):
             )
     if missing:
         lines.append(f"\nJobs without a complete attempt: {', '.join(missing)}")
+    lines += ["", "| Prediction | Benchmark | Worst replicate | Holds in |", "| --- | --- | --- | --- |"]
+    for name, per_benchmark in results["predictions"].items():
+        for benchmark, p in per_benchmark.items():
+            lines.append(f"| {name} | {benchmark} | {p['worst']} | {p['holds_in']}/{p['replicates']} |")
     (out / "results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+
+
+def score_predictions(replicates):
+    """Score the three README predictions per benchmark, as the worst replicate and a count."""
+    checks = {
+        "1 faster than AR": lambda e: (min(e["ViSpec"]["speedup"], e["HiViS"]["speedup"]),
+                                       e["ViSpec"]["speedup"] > 1 and e["HiViS"]["speedup"] > 1),
+        "2 HiViS accepts at least ViSpec": lambda e: (
+            e["HiViS"]["accepted_per_step"] - e["ViSpec"]["accepted_per_step"],
+            e["HiViS"]["accepted_per_step"] >= e["ViSpec"]["accepted_per_step"]),
+        "3 same as AR": None,
+    }
+    scored = {}
+    for name, check in checks.items():
+        scored[name] = {}
+        for benchmark in BENCHMARKS:
+            values, holds = [], 0
+            for entry in replicates.values():
+                e = entry["benchmarks"][benchmark]
+                if check is None:
+                    value = min(e["ViSpec"]["same_as_ar"], e["HiViS"]["same_as_ar"])
+                    ok = value >= SAME_AS_AR_CUTOFF[benchmark]
+                else:
+                    value, ok = check(e)
+                values.append(value)
+                holds += ok
+            worst = min(values) if values else None
+            scored[name][benchmark] = {
+                "worst": round(worst, 3) if isinstance(worst, float) else worst,
+                "holds_in": holds,
+                "replicates": len(values),
+            }
+    return scored
 
 
 def main():

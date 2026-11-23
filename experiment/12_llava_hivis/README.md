@@ -21,7 +21,7 @@ Predictions, written before any run:
 
 These predictions were written before any run. The [Results](#results) section scores them.
 
-Status: **assets prepared** (job 413210), main jobs pending.
+Status: **complete** (jobs 413310, 413222 and 413223, five complete attempts). Assets were prepared in job 413210.
 
 ## Changes from the baseline
 
@@ -104,6 +104,13 @@ array job preempted each of them before it finished. 413211 was cancelled and re
 attempts stay on disk. Every comparison uses run folders of one job and one attempt
 (`slurm_job_id` and `slurm_restart_count` in `metadata.txt`).
 
+After the move to QOS `group1-1`, attempt 2 of 413222 and of 413223 ran all three methods to exit code
+0, and Slurm then requeued each job in the second its batch script exited with code 0 and recorded the
+end as `PREEMPTED`. No QOS of the cluster preempts `group1-1`, and the logs show no interrupted method.
+Both jobs then ran all three methods again as attempt 3, which ended as `COMPLETED`. The analysis
+therefore counts each complete attempt as one replicate, five in all. This rule was fixed after the jobs
+ended and before any result was tabulated.
+
 `PROMPT_STYLE` is required by `submit_ampere.sh` and has no effect on the LLaVA evaluators.
 
 ## Metrics
@@ -119,7 +126,49 @@ judge grades.
 
 ## Results
 
-Pending.
+Five replicates, each one job and one attempt in which all three methods finished with exit code 0.
+
+| Replicate | Node | Method order |
+| --- | --- | --- |
+| 413310, attempt 0 | c2-2 | HiViS, AR, ViSpec |
+| 413222, attempts 2 and 3 | c2-2, then c4-2 | AR, ViSpec, HiViS |
+| 413223, attempts 2 and 3 | c4-3, then c4-2 | ViSpec, HiViS, AR |
+
+Every run used the evaluation code of commit `6494ece`. Some run folders record the later commits
+`47bb18a` and `2f5969d`, which change only this README and `analyze.py`. The table gives the median over
+the five replicates and the range in parentheses. Accepted draft tokens per step, the outputs equal to
+AR, the outputs on which HiViS equals ViSpec and the token counts are identical in all five replicates.
+
+| Benchmark | Questions | AR latency (s) | ViSpec speedup | HiViS speedup | HiViS over ViSpec | Accepted per step, ViSpec / HiViS | Same as AR, ViSpec / HiViS | HiViS same as ViSpec | AR output tokens | AR outputs at 1,024 tokens |
+| --- | ---: | ---: | --- | --- | --- | --- | --- | ---: | ---: | ---: |
+| TextVQA | 100 | 15.04 | 2.86 (2.62 to 3.17) | 2.78 (2.65 to 3.07) | 1.01 (0.90 to 1.08) | 3.01 / 3.11 | 74 / 73 | 81 | 433 | 12 |
+| GQA | 100 | 2.26 | 1.87 (1.77 to 2.18) | 1.93 (1.90 to 2.04) | 1.03 (0.93 to 1.07) | 2.87 / 3.11 | 95 / 95 | 99 | 49 | 0 |
+| MM-Vet | 218 | 6.49 | 2.34 (2.27 to 2.67) | 2.37 (2.35 to 2.52) | 1.03 (0.88 to 1.08) | 2.82 / 2.96 | 187 / 188 | 186 | 181 | 3 |
+
+The median TTFT is 0.64 s on GQA, 0.68 s on MM-Vet and 0.70 s on TextVQA, equal for the three methods
+to within 0.01 s. The TextVQA and GQA scores are 0.0 for all three methods in every replicate, as in the
+versioned runs of experiments 00 and 01, because both scorers expect a short answer. MM-Vet scores stay
+pending. `python -I experiment/12_llava_hivis/analyze.py` writes the per-replicate table and the
+prediction scores to `analysis/` (not versioned).
+
+Scored predictions:
+
+1. **Holds.** ViSpec and HiViS are faster than AR on all three benchmarks in all five replicates. The
+   smallest speedup is 1.77, ViSpec on GQA in 413222 attempt 3.
+2. **Holds.** HiViS accepts 3.11 against 3.01 draft tokens per step on TextVQA, 3.11 against 2.87 on GQA
+   and 2.96 against 2.82 on MM-Vet, in every replicate. The wall-clock gain is smaller and not uniform.
+   The median of HiViS over ViSpec is 1.01 to 1.03, and in 413310 attempt 0, the one replicate in which
+   HiViS ran first, HiViS was slower than ViSpec on all three benchmarks (0.88 to 0.93).
+3. **Does not hold as written.** GQA (95 and 95 of 100) and MM-Vet (187 and 188 of 218) pass. On TextVQA
+   74 ViSpec and 73 HiViS outputs equal AR, one and two below the cutoff of 75. The prediction names
+   bf16, but the runs use the checkpoints' fp16 weights as stated under Settings, and the cutoffs apply
+   unchanged. No divergence diagnosis ran, so these differences are not classified as near-ties.
+
+Comparison with the LLaVA rows of the final report's Table 1 (ViSpec only, NVIDIA A100, one job).
+Accepted draft tokens per step agree to within 0.03 (3.0, 2.86 and 2.85 there against 3.01, 2.87 and
+2.82 here). The A6000 speedups are higher than the A100 ones (1.89, 1.54 and 1.70 there). The outputs
+equal to AR differ (81, 97 and 186 there against 74, 95 and 187 here), as fp16 kernels differ between
+the two GPU types.
 
 ## Limitations
 
