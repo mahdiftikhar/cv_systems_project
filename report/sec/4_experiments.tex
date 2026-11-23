@@ -126,7 +126,7 @@ On \qwenL the bound tightens.
 The time to the first token is \sbPagesTtftMin to \sbPagesTtftMax\,s for all three methods, \sbPagesVisShare\% of the time of \vispec and \sbPagesHivShare\% of that of \hivis, and the AR summaries are shorter than on \qwenS, \sbPagesArLen against \tbPagesLenAr tokens, which leaves less decoding to accelerate.
 \vispec is \sbPagesVisSpeedMin to \sbPagesVisSpeedMax and \hivis \sbPagesHivSpeedMin to \sbPagesHivSpeedMax times faster than AR (\cref{fig:teaser}).
 
-\noindent\textbf{Draft model without the page images.}
+\noindent\looseness=-1\textbf{Draft model without the page images.}
 \hivis leads \vispec by \sbPagesHovMin times in every job, and it accepts \sbPagesHivAccept draft tokens per step against \sbPagesVisAccept although its draft model receives the same text for every prompt (\cref{sec:drafters}).
 Over the \sbPagesHovDecodeN prompts where neither draft model reaches the token limit, \hivis decodes \sbPagesHovDecodeMin times faster, and the rest of its lead comes from shorter summaries, \sbPagesHivLen against \sbPagesVisLen tokens.
 Summary quality remains close to AR for both draft models on both targets.
