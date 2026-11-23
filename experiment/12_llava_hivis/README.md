@@ -21,7 +21,8 @@ Predictions, written before any run:
 
 These predictions were written before any run. The [Results](#results) section scores them.
 
-Status: **complete** (jobs 413310, 413222 and 413223, five complete attempts). Assets were prepared in job 413210.
+Status: **complete**. Long answers in jobs 413310, 413222 and 413223 (five complete attempts), short answers in jobs
+413781, 413782 and 413783. Assets were prepared in job 413210.
 
 ## Changes from the baseline
 
@@ -208,7 +209,32 @@ python -I experiment/12_llava_hivis/analyze.py --style short --jobs JOB1 JOB2 JO
 The memory request is 30G, since the long-answer jobs peaked at 20 to 24 GB resident memory, and a
 smaller request fits the partly used A6000 nodes.
 
-Status: pending.
+### Short-answer results
+
+Jobs 413781 (c1-8, HiViS, AR, ViSpec), 413782 (c4-2, AR, ViSpec, HiViS) and 413783 (c2-1, ViSpec,
+HiViS, AR), one attempt each, all at commit `c2cff6e`. The outputs, acceptance and scores are identical
+in the three jobs. Speedups are the median with the range in parentheses, and the TTFT share is the
+mean over the three jobs of the method's mean TTFT over its mean latency.
+
+| Benchmark | AR latency (s) | ViSpec speedup | HiViS speedup | Accepted per step, ViSpec / HiViS | Same as AR, ViSpec / HiViS | Score, AR / ViSpec / HiViS | TTFT share, ViSpec / HiViS | AR output tokens |
+| --- | ---: | --- | --- | --- | --- | --- | --- | ---: |
+| TextVQA | 0.82 | 1.05 (1.05 to 1.05) | 1.06 (1.06 to 1.07) | 1.19 / 1.36 | 99 / 99 | 64.10 / 64.10 / 64.10 | 88% / 89% | 4.0 |
+| GQA | 0.73 | 1.01 (1.01 to 1.01) | 1.04 (1.03 to 1.04) | 0.79 / 1.39 | 100 / 100 | 60.00 / 60.00 / 60.00 | 90% / 92% | 2.4 |
+
+The score is VQA accuracy for TextVQA and exact match for GQA, in percent. HiViS and ViSpec give the
+same output on all 100 questions of each benchmark. The TextVQA and GQA accuracies equal those of the
+teammates' A100 runs (64.10 and 60.00).
+
+Scored predictions:
+
+1. **Holds.** The largest speedup is 1.07, HiViS on TextVQA in 413783, below the cutoff of 1.10.
+2. **Holds.** The TTFT share is 88% to 92% for both methods on both benchmarks, at least 87.9% in
+   every job.
+3. **Holds.** Both methods score exactly as AR on both benchmarks, and 99 of 100 TextVQA and 100 of
+   100 GQA outputs equal AR, for each method and in every job.
+
+`python -I experiment/12_llava_hivis/analyze.py --style short --jobs 413781 413782 413783` writes the
+per-job table and the prediction scores to `analysis/results_short.md`.
 
 ## Limitations
 
