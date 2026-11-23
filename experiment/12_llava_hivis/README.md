@@ -92,11 +92,17 @@ puts HiViS first, so that a failure of the new path shows early:
 
 ```bash
 for order in "hivis autoregressive vispec" "autoregressive vispec hivis" "vispec hivis autoregressive"; do
-  METHOD_ORDER="$order" PROMPT_STYLE=long CLUSTER_PARTITION=preempt \
-    SBATCH_EXTRA="--requeue --job-name=m12-methods --cpus-per-task=4 --mem=48G --time=06:00:00" \
+  METHOD_ORDER="$order" PROMPT_STYLE=long CLUSTER_PARTITION=gpu \
+    SBATCH_EXTRA="--job-name=m12-methods --cpus-per-task=4 --mem=48G --time=06:00:00" \
     bash experiment/submit_ampere.sh experiment/12_llava_hivis
 done
 ```
+
+The jobs were first submitted to the `preempt` partition (413211, 413222, 413223), where another user's
+array job preempted each of them before it finished. 413211 was cancelled and resubmitted on `gpu` as
+413310, and 413222 and 413223 were moved to `gpu` while requeued. The run folders of the interrupted
+attempts stay on disk. Every comparison uses run folders of one job and one attempt
+(`slurm_job_id` and `slurm_restart_count` in `metadata.txt`).
 
 `PROMPT_STYLE` is required by `submit_ampere.sh` and has no effect on the LLaVA evaluators.
 
