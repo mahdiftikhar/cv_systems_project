@@ -21,7 +21,7 @@ Predictions, written before any run:
 
 These predictions were written before any run. The [Results](#results) section scores them.
 
-Status: **code ready, assets being prepared** (job 413183).
+Status: **assets prepared** (job 413210), main jobs pending.
 
 ## Changes from the baseline
 
@@ -39,6 +39,11 @@ Status: **code ready, assets being prepared** (job 413183).
   `null` for the other wrappers).
 - `experiment/prepare_assets.py`: the `llava` suite also downloads the HiViS draft, pinned to revision
   `afe269b29b6276f6087d0189c9e0a2985f6d4aa2`.
+- `experiment/prepare_assets.py`: the GQA test-dev balanced questions and their 398 images are read
+  from the Stanford archives (`images.zip`, 20.3 GiB, and `questions1.2.zip`) through HTTP byte ranges
+  instead of downloading both archives. The server serves one connection at about 4 MB/s, and the
+  evaluators read no other GQA file. The members are copied byte for byte, zipfile checks each CRC-32,
+  and the manifest records each archive's size, ETag and request count.
 - New runners. `run_method.sh METHOD` runs one method on the three benchmarks into its own run folder,
   with the evidence capture of experiments 00 and 01 (commit, status, diff, runner, packages, device
   report, CUDA check, metadata, combined log, exit code and the EXIT-trap report). `run.sh` runs the three
@@ -48,11 +53,12 @@ Status: **code ready, assets being prepared** (job 413183).
 
 | Role | Model | Local copy |
 | --- | --- | --- |
-| Target | `llava-hf/llava-v1.6-vicuna-7b-hf` (revision recorded in `.preparation/assets.json`) | `models/llava-v1.6-vicuna-7b-hf` |
-| ViSpec draft | `JLKang/ViSpec-llava-v1.6-vicuna-7b-hf` (revision recorded in `.preparation/assets.json`) | `models/ViSpec-llava-v1.6-vicuna-7b-hf` |
+| Target | `llava-hf/llava-v1.6-vicuna-7b-hf` @ `c916e6cdcd760b4cecd1dd4907f84ac649f93b23` | `models/llava-v1.6-vicuna-7b-hf` |
+| ViSpec draft | `JLKang/ViSpec-llava-v1.6-vicuna-7b-hf` @ `6e85ec0569c5095cee7cbd39c06a144965e085c4` | `models/ViSpec-llava-v1.6-vicuna-7b-hf` |
 | HiViS draft | `Irisssme/HiViS-llava-v1.6-vicuna-7b-hf` @ `afe269b29b6276f6087d0189c9e0a2985f6d4aa2` | `models/HiViS-llava-v1.6-vicuna-7b-hf` |
 
-The HiViS draft is one Llama layer with hidden size 4,096, a `residual` tensor of four rows and a
+The revisions are those recorded in `.preparation/assets.json` by preparation job 413210 (2026-11-23),
+whose offline check passed. All three checkpoints store fp16 weights. The HiViS draft is one Llama layer with hidden size 4,096, a `residual` tensor of four rows and a
 2,048-position rotary table. It never receives the image tokens, so its positions stay far below that
 limit. Its weights load with `strict=True`.
 
@@ -81,12 +87,15 @@ PYTHON_BIN=/home/aeternum/anaconda3/envs/vipsec/bin/python bash prepare.sh --che
 
 ## Run command
 
-Each job pins one RTX A6000 and runs all three methods. Repeated jobs rotate the order:
+Each job pins one RTX A6000 and runs all three methods. The three jobs rotate the order, and the first
+puts HiViS first, so that a failure of the new path shows early:
 
 ```bash
-METHOD_ORDER="autoregressive vispec hivis" PROMPT_STYLE=long \
-  SBATCH_EXTRA="--requeue --job-name=m12-methods --cpus-per-task=4 --mem=48G --time=06:00:00" \
-  bash experiment/submit_ampere.sh experiment/12_llava_hivis
+for order in "hivis autoregressive vispec" "autoregressive vispec hivis" "vispec hivis autoregressive"; do
+  METHOD_ORDER="$order" PROMPT_STYLE=long CLUSTER_PARTITION=preempt \
+    SBATCH_EXTRA="--requeue --job-name=m12-methods --cpus-per-task=4 --mem=48G --time=06:00:00" \
+    bash experiment/submit_ampere.sh experiment/12_llava_hivis
+done
 ```
 
 `PROMPT_STYLE` is required by `submit_ampere.sh` and has no effect on the LLaVA evaluators.
