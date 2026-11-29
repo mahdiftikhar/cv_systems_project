@@ -172,7 +172,8 @@ Scored predictions:
    bf16, but the runs use the checkpoints' fp16 weights as stated under Settings, and the cutoffs apply
    unchanged. No divergence diagnosis ran, so these differences are not classified as near-ties.
 
-Comparison with the LLaVA rows of the final report's Table 1 (ViSpec only, NVIDIA A100, one job).
+Comparison with the teammates' earlier LLaVA runs (ViSpec only, NVIDIA A100, one job), which an earlier
+version of the final report's Table 1 used.
 Accepted draft tokens per step agree to within 0.03 (3.0, 2.86 and 2.85 there against 3.01, 2.87 and
 2.82 here). The A6000 speedups are higher than the A100 ones (1.89, 1.54 and 1.70 there). The outputs
 equal to AR differ (81, 97 and 186 there against 74, 95 and 187 here), as fp16 kernels differ between
@@ -180,7 +181,6 @@ the two GPU types.
 
 ## Short-answer runs
 
-The long-answer runs leave the short-answer LLaVA rows of the final report to the teammates' A100 runs.
 These runs measure the same three methods with the short-answer instruction on TextVQA and GQA (MM-Vet
 has no short-answer form), on RTX A6000 GPUs, so that every LLaVA number of the report comes from this
 repository. Data, settings and runner are those above, with `PROMPT_STYLE=short`.
@@ -240,7 +240,8 @@ per-job table and the prediction scores to `analysis/results_short.md`.
 
 - The two drafts are separately trained checkpoints released by their authors, so a difference between
   them covers each draft as a whole and not its visual input alone.
-- The LLaVA rows of the final report's Table 1 come from teammates' runs on NVIDIA A100 GPUs. This
-  experiment runs on RTX A6000 GPUs, so its rows are reported separately.
+- The LLaVA rows of the final report's Table 1 come from this experiment, long answers from the five
+  replicates and short answers from the three short-answer jobs. Its RTX A6000 rows stay separate from
+  the versioned runs of experiments 00 and 01.
 - No full-precision replay or divergence diagnosis is run here. `diagnose_divergence` covers the Qwen
   evaluator only.
