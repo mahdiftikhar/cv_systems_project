@@ -1,6 +1,5 @@
 % Supplementary material of the final report, built as a separate PDF so that the report itself
-% stays within eight pages. Build main.tex first, because the references to its sections and
-% tables are read from main.aux.
+% stays within eight pages. It refers to the report in words, so it builds on its own.
 
 \documentclass[10pt,twocolumn,letterpaper]{article}
 
@@ -9,9 +8,7 @@
 \input{preamble}
 
 \definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
-\usepackage{xr-hyper}
 \usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
-\externaldocument{main}
 
 \def\confName{CVPR}
 \def\confYear{2027}
