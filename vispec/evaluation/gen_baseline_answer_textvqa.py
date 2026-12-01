@@ -486,6 +486,12 @@ if __name__ == "__main__":
         default="mc_sim_7b_63",
     )
 
+    parser.add_argument(
+        "--prompt-style",
+        choices=("long", "short"),
+        default="long",
+        help="long asks for an explained answer (the default); short asks for a single word or phrase.",
+    )
     parser.add_argument("--data-folder", type=str, default="data/textvqa")
 
     args = parser.parse_args()

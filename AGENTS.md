@@ -51,6 +51,10 @@
 - Experiment 11 (`experiment/11_qwen7b_reverse`) runs autoregressive decoding, ViSpec and HiViS with the same
   7B models on the 55 Re:Verse+ page windows of experiment 09, by the user's decision of 2026-11-22. The
   HiViS draft takes several images there through an extension of its one-image rule.
+- Experiment 12 (`experiment/12_llava_hivis`) runs autoregressive decoding, ViSpec and HiViS on
+  `llava-hf/llava-v1.6-vicuna-7b-hf` with `JLKang/ViSpec-llava-v1.6-vicuna-7b-hf` and
+  `Irisssme/HiViS-llava-v1.6-vicuna-7b-hf`, on the 00 and 01 suite, by the user's decision of
+  2026-11-22. It runs on the pinned A6000 nodes, so its rows stay separate from those of 00 and 01.
 - The Qwen experiments (02 to 09, including the 04 profile, the 05 and 06 sparsity experiments, the 07 drift probe, the 08 combined sparsity experiment and the 09 Re:Verse long-context experiment) use `Qwen/Qwen2.5-VL-3B-Instruct` and
   `JLKang/ViSpec-Qwen2.5-VL-3B-Instruct` on TextVQA and COCO Captions in both the
   `long` and `short` prompt styles, with Re:Verse page windows added later. They run

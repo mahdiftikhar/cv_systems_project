@@ -1,3 +1,19 @@
+from .benchmarks import INSTRUCTIONS
+
+LONG_INSTRUCTION = "Perform an OCR task on the provided image. Please extract the text accurately and provide a detailed explanation of the process. Ensure the response is comprehensive and well-structured."
+# The short-answer instruction of the Qwen runs (benchmarks.INSTRUCTIONS), also LLaVA's own
+# short-answer prompt for TextVQA and GQA.
+SHORT_INSTRUCTION = INSTRUCTIONS[("textvqa", "short")]
+
+
+def instruction(args):
+    """The answer-style instruction for --prompt-style (long when the flag is absent)."""
+    style = getattr(args, "prompt_style", "long")
+    if style not in ("long", "short"):
+        raise ValueError(f"unknown prompt style {style!r}")
+    return SHORT_INSTRUCTION if style == "short" else LONG_INSTRUCTION
+
+
 def build_prompt(data, args):
     from transformers import AutoProcessor
 
@@ -33,7 +49,7 @@ def build_prompt(data, args):
                 },
                 {
                     "type": "text",
-                    "text": "Perform an OCR task on the provided image. Please extract the text accurately and provide a detailed explanation of the process. Ensure the response is comprehensive and well-structured.",
+                    "text": instruction(args),
                 },
                 {"type": "image"},
             ],
