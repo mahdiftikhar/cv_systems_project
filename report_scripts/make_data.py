@@ -6,8 +6,8 @@ report_scripts/figure_data.json (the values the figure script plots).
 
 The run folders and analysis tables are git-ignored and live in the main checkout and its
 worktrees, so this script runs only on the machine that holds them. Set PROJECT_ROOT to point it
-at another checkout. The LLaVA values come from report_scripts/llava_teammates.json, whose
-source note says where they were transcribed from.
+at another checkout. The LLaVA values come from the analysis files of experiment 12
+(experiment/12_llava_hivis/analyze.py, long and short styles).
 """
 import glob
 import json
@@ -126,30 +126,55 @@ def decode_ratios(a, d):
     return allr, belowr, len(below), tok
 
 
-# ---------------------------------------------------------------- LLaVA (teammates' runs)
-L = load_json(os.path.join(HERE, "llava_teammates.json"))
-for bench, key in (("textvqa", "Textvqa"), ("gqa", "Gqa"), ("mmvet", "Mmvet")):
-    v = L["long"][bench]
-    put(f"llavaLong{key}Speedup", v["speedup"])
-    put(f"llavaLong{key}Tokens", v["mean_output_tokens"])
-    put(f"llavaLong{key}Accept", v["accepted_per_step"])
-    put(f"llavaLong{key}Same", v["identical"])
-    put(f"llavaLong{key}Total", v["total"])
-for bench, key in (("textvqa", "Textvqa"), ("gqa", "Gqa")):
-    v = L["short"][bench]
-    put(f"llavaShort{key}Speedup", v["speedup"])
-    put(f"llavaShort{key}Acc", v["accuracy_both_methods"])
-    put(f"llavaShort{key}Same", v["identical"])
-put("llavaShortFirstShareMin", L["short"]["first_token_share_min_percent"])
-put("llavaShortFirstShareMax", L["short"]["first_token_share_max_percent"])
-pk = L["pruned_kv"]
-for kept, acc in zip(pk["retained_percent"], pk["short_textvqa_accuracy"]):
-    word = {"100": "Full", "50": "Half", "25": "Quarter", "10": "Tenth", "0": "None"}[kept]
-    put(f"llavaPruned{word}Acc", acc)
-put("llavaPrunedMaxGain", pk["max_throughput_gain_percent"])
-put("llavaPrefixMin", pk["unpruned_prefix_match_min_percent"])
-put("llavaPrefixMax", pk["unpruned_prefix_match_max_percent"])
-FIG["llava"] = L
+# ---------------------------------------------------------------- LLaVA-1.6 (experiment 12)
+LLAVA = os.path.join(WT, "llavahivis", "experiment", "12_llava_hivis")
+LLAVA_BENCH = {"textvqa": "Textvqa", "gqa": "Gqa", "mmvet": "Mmvet"}
+llava = {
+    "long": load_json(os.path.join(LLAVA, "analysis", "results.json")),
+    "short": load_json(os.path.join(LLAVA, "analysis", "results_short.json")),
+}
+llava_speed, llava_hov, llava_share = {"long": [], "short": []}, [], []
+for style, res in llava.items():
+    if res["missing_jobs"]:
+        raise ValueError(f"LLaVA {style}: jobs without a complete attempt {res['missing_jobs']}")
+    reps = list(res["replicates"].values())
+    S = style.capitalize()
+    put(f"llava{S}Jobs", {3: "three", 4: "four", 5: "five", 6: "six"}[len(reps)])
+    for bench, key in LLAVA_BENCH.items():
+        if bench not in reps[0]["benchmarks"]:
+            continue
+        es = [r["benchmarks"][bench] for r in reps]
+        put(f"llava{S}{key}Total", str(es[0]["questions"]))
+        for meth, mk in (("ViSpec", "Vis"), ("HiViS", "Hiv")):
+            # Outputs, acceptance and scores repeat exactly across allocations; refuse otherwise.
+            for field in ("accepted_per_step", "same_as_ar", "score"):
+                if len({e[meth][field] for e in es}) != 1:
+                    raise ValueError(f"LLaVA {style} {bench} {meth}: {field} differs between allocations")
+            sp = [e[meth]["speedup"] for e in es]
+            llava_speed[style] += sp
+            put(f"llava{S}{key}{mk}SpeedMin", f(min(sp)))
+            put(f"llava{S}{key}{mk}SpeedMax", f(max(sp)))
+            # The table cell: one value when the range rounds to a point, else "min to max".
+            put(f"llava{S}{key}{mk}Speed", f(min(sp)) if f(min(sp)) == f(max(sp)) else f"{f(min(sp))} to {f(max(sp))}")
+            put(f"llava{S}{key}{mk}Accept", f(es[0][meth]["accepted_per_step"]))
+            put(f"llava{S}{key}{mk}Same", str(es[0][meth]["same_as_ar"]))
+            if style == "short":
+                put(f"llava{S}{key}{mk}Qual", f(es[0][meth]["score"], 1))
+                llava_share.append(statistics.mean(e[meth]["ttft_share"] for e in es))
+        if style == "short":
+            if len({e["AR"]["score"] for e in es}) != 1:
+                raise ValueError(f"LLaVA short {bench}: AR score differs between allocations")
+            put(f"llava{S}{key}QualAr", f(es[0]["AR"]["score"], 1))
+        if style == "long":
+            llava_hov.append(statistics.median(e["HiViS_over_ViSpec"] for e in es))
+for style, sp in llava_speed.items():
+    S = style.capitalize()
+    put(f"llava{S}SpeedMin", f(min(sp)))
+    put(f"llava{S}SpeedMax", f(max(sp)))
+put("llavaLongHovMedianMin", f(min(llava_hov)))
+put("llavaLongHovMedianMax", f(max(llava_hov)))
+put("llavaShortFirstShareMin", pct(min(llava_share)))
+put("llavaShortFirstShareMax", pct(max(llava_share)))
 
 # ---------------------------------------------------------------- 3B single images (Week 3 jobs)
 w3 = {k: sweep_rows(v) for k, v in W3.items()}
@@ -618,7 +643,7 @@ def date_of(run):
     return metadata(run).get("started_utc", "")[:10]
 
 
-BENCH = {"textvqa": "TextVQA", "coco_caption": "COCO"}
+BENCH = {"textvqa": "TextVQA", "coco_caption": "COCO", "gqa": "GQA", "mmvet": "MM-Vet"}
 rows_single = []
 for (job, style, bench), p in sorted(pairs3.items(), key=lambda kv: (kv[0][1], kv[0][2], date_of(kv[1]["ar"]["run_dir"]), kv[0][0])):
     a, v = p["ar"], p["vispec"]
@@ -628,6 +653,16 @@ for (job, style, bench), p in sorted(by.items(), key=lambda kv: (kv[0][1], kv[0]
     a, v, hv = p["ar"], p["vispec"], p["hivis"]
     rows_single.append(("7B", style, BENCH[bench], date_of(a["run_dir"]), f(a["latency_mean_s"]), f(v["latency_mean_s"]), f(hv["latency_mean_s"]),
                         f(a["latency_mean_s"] / v["latency_mean_s"]), f(a["latency_mean_s"] / hv["latency_mean_s"]), pct(v["ttft_mean_s"] / v["latency_mean_s"])))
+for style in ("long", "short"):
+    for bench in LLAVA_BENCH:
+        for r in llava[style]["replicates"].values():
+            if bench not in r["benchmarks"]:
+                continue
+            e = r["benchmarks"][bench]
+            a, v, hv = e["AR"], e["ViSpec"], e["HiViS"]
+            rows_single.append(("LLaVA", style, BENCH[bench], date_of(os.path.join(LLAVA, r["runs"]["AR"])),
+                                f(a["latency_s"]), f(v["latency_s"]), f(hv["latency_s"]),
+                                f(v["speedup"]), f(hv["speedup"]), pct(v["ttft_share"])))
 rows_pages = []
 for (job, style, bench), p in sorted(pairs4.items()):
     a, v = p["ar"], p["vispec"]
@@ -639,7 +674,7 @@ for job, p in sorted(jobs7.items()):
     rows_pages.append(("7B", date_of(p["ar"]["run"]), f(lat["ar"]), f(lat["vispec"]), f(lat["hivis"]), f(tt),
                        f(lat["ar"] / lat["vispec"]), f(lat["ar"] / lat["hivis"])))
 os.makedirs(os.path.join(REPORT, "generated"), exist_ok=True)
-TARGET = {"3B": "\\qwenS", "7B": "\\qwenL"}
+TARGET = {"3B": "\\qwenS", "7B": "\\qwenL", "LLaVA": "\\llava"}
 with open(os.path.join(REPORT, "generated", "jobs_single.tex"), "w", encoding="utf-8") as h:
     h.write("% Generated by report_scripts/make_data.py. Do not edit.\n")
     last = None

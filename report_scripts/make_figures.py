@@ -14,6 +14,7 @@ print size. The colours stay on the palette that passed the colour-vision check.
 import json
 import os
 from collections import Counter
+from fractions import Fraction
 
 import matplotlib
 
@@ -91,22 +92,23 @@ def save(fig, name):
 # ------------------------------------------------------------------ teaser: where the time goes
 def teaser():
     panels = [
-        ("A short answer", D["teaser_single"]["short textvqa"]),
-        ("A paragraph answer", D["teaser_single"]["long textvqa"]),
-        ("A summary of five to six manga pages", D["teaser_pages"][sorted(D["teaser_pages"])[0]]),
+        ("Short answer", D["teaser_single"]["short textvqa"]),
+        ("Paragraph answer", D["teaser_single"]["long textvqa"]),
+        ("Summary of five or six pages", D["teaser_pages"][sorted(D["teaser_pages"])[0]]),
     ]
-    fig, axes = plt.subplots(1, 3, figsize=(FULL, 1.05), gridspec_kw={"wspace": 0.42})
+    fig, axes = plt.subplots(1, 3, figsize=(FULL, 1.1), gridspec_kw={"wspace": 0.16})
     names = [("ar", "Autoregressive", AR), ("vispec", "ViSpec", VIS), ("hivis", "HiViS", HIV)]
     for ax, (title, data) in zip(axes, panels):
         total_ar = data["ar"][1]
         for i, (key, label, color) in enumerate(names):
             ttft, lat = data[key]
             y = 2 - i
-            ax.barh(y, ttft, height=0.66, color=PREFILL, edgecolor="white", linewidth=1.0, zorder=3)
-            ax.barh(y, lat - ttft, left=ttft, height=0.66, color=color, edgecolor="white", linewidth=1.0, alpha=0.95, zorder=3)
+            ax.barh(y, ttft, height=0.58, color=PREFILL, edgecolor="white", linewidth=1.0, zorder=3)
+            ax.barh(y, lat - ttft, left=ttft, height=0.58, color=color, edgecolor="white", linewidth=1.0, alpha=0.95, zorder=3)
             text = f"{lat:.1f} s" if key == "ar" else f"{lat:.1f} s,  {total_ar / lat:.2f}$\\times$"
             ax.text(lat + 0.025 * total_ar, y, text, va="center", ha="left", color=INK, fontsize=6.5)
-        ax.set_yticks([2, 1, 0], [n[1] for n in names])
+        ax.set_yticks([2, 1, 0], [n[1] for n in names] if ax is axes[0] else [])
+        ax.set_ylim(-0.55, 2.55)
         ax.set_xlim(0, total_ar * 1.38)
         ax.set_xlabel("Time per sample (s)")
         ax.set_title(title, loc="left", color=INK)
@@ -131,16 +133,18 @@ def amdahl():
     for p in sorted(pts, key=lambda p: p["model"]):
         color = VIS if p["method"] == "ViSpec" else HIV
         marker = "o" if p["model"] == "3B" else "s"
-        ax.scatter(p["ar_ttft_share"], p["speedup"], s=20, marker=marker, facecolor=color, alpha=0.85, zorder=3, **BORDER)
+        ax.scatter(p["ar_ttft_share"], p["speedup"], s=15, marker=marker, facecolor=color, alpha=0.8, zorder=3, **BORDER)
     ref_h(ax, 1.0)
     ax.set_xlim(0, 1)
     ax.set_ylim(0.8, 2.65)
     ax.set_xlabel("Share of autoregressive time spent before the first token")
     ax.set_ylabel("Speedup over autoregressive decoding")
     grid(ax, "both")
-    for x, y, text, ha in ((0.10, 2.06, "long answers", "left"), (0.265, 1.52, "short captions", "right"),
-                           (0.335, 2.45, "manga windows", "center"), (0.875, 1.04, "short answers", "center")):
-        ax.text(x, y, text, fontsize=6.5, color=INK, ha=ha)
+    for x, y, text, ha in ((0.095, 2.42, "long answers", "left"), (0.325, 2.17, "multi-page\nprompts", "center"),
+                           (0.815, 0.9, "short answers", "right")):
+        ax.text(x, y, text, fontsize=6.5, color=INK, ha=ha, va="center")
+    ax.annotate("short captions", xy=(0.272, 1.455), xytext=(0.11, 1.12), fontsize=6.5, color=INK, ha="center", va="center",
+                arrowprops=dict(arrowstyle="-", color=INK2, linewidth=0.5, shrinkA=1, shrinkB=3))
     handles = [
         Line2D([], [], marker="o", linestyle="", markerfacecolor=VIS, markeredgecolor="black", markeredgewidth=0.5, markersize=4.5, label="ViSpec, 3B"),
         Line2D([], [], marker="s", linestyle="", markerfacecolor=VIS, markeredgecolor="black", markeredgewidth=0.5, markersize=4.5, label="ViSpec, 7B"),
@@ -153,7 +157,7 @@ def amdahl():
 # ------------------------------------------------------------------ margins at the first difference
 def margins():
     m = D["margins"]
-    groups = [("3B", "3B, ViSpec", VIS), ("7B", "7B, single images", HIV), ("7Bpages", "7B, manga windows", AQUA)]
+    groups = [("3B", "3B, ViSpec", VIS), ("7B", "7B, single images", HIV), ("7Bpages", "7B, multi-page prompts", AQUA)]
     values = sorted({round(x["bf16"], 4) for x in m})
     xs = np.arange(len(values))
     fig, ax = plt.subplots(figsize=(COL, 1.6))
@@ -170,7 +174,7 @@ def margins():
         ax.text(x, b + 5, f"{int(b)}", ha="center", va="bottom", fontsize=6, color=INK)
     ref_v(ax, cut)
     ax.text(cut + 0.12, bottom.max() * 0.42, "near-tie\nthreshold", fontsize=6, color=INK2, va="top")
-    ax.set_xticks(xs, [f"{v:g}" for v in values])
+    ax.set_xticks(xs, [str(Fraction(v).limit_denominator(64)) for v in values])
     ax.set_xlim(-0.6, len(values) - 0.4)
     ax.set_xlabel("Top-two logit margin of the target in bf16 at the first differing token")
     ax.set_ylabel("First differences")
@@ -187,28 +191,30 @@ def sparsity():
     pages = D["sparsity_pages"]
     pol_color = {"spatial": VIOLET, "attention": AQUA}
     shape = {"draft": "^", "kv": "o", "combined": "D"}
-    fig, axes = plt.subplots(1, 4, figsize=(FULL, 1.55), gridspec_kw={"wspace": 0.42, "width_ratios": [1.3, 1, 1, 1]})
+    fig, axs = plt.subplots(1, 5, figsize=(FULL, 1.7), gridspec_kw={"wspace": 0.14, "width_ratios": [1.5, 0.3, 1, 1, 1]})
+    axs[1].set_visible(False)
+    axes = [axs[0], axs[2], axs[3], axs[4]]
     ax = axes[0]
     for r in single:
         ret = r["kv_retention"] if r["kv_retention"] is not None else r["draft_retention"]
         if ret >= 1.0:
             continue
         color = pol_color[r["kv_policy"] or r["draft_policy"]]
-        ax.scatter(r["live_kv_arm_over_samepolicy_1_0"], r["latency_speedup_vs_samepolicy_1_0"], s=12, marker=shape[r["sweep"]],
-                   facecolor=color, alpha=0.85, zorder=3, **BORDER)
+        ax.scatter(r["live_kv_arm_over_samepolicy_1_0"], r["latency_speedup_vs_samepolicy_1_0"], s=9, marker=shape[r["sweep"]],
+                   facecolor=color, alpha=0.75, zorder=3, edgecolor="black", linewidth=0.4)
     for r in pages:
         color = pol_color[r["kv_policy"] or r["draft_policy"] or "spatial"]
-        ax.scatter(r["live_kv_mean_mib"] / r["ref_live_kv_mib"], r["latency_speedup_vs_vispec_ref"], s=16, marker=shape[r["sweep"]],
-                   facecolor="white", edgecolor=color, linewidth=1.0, zorder=4)
+        ax.scatter(r["live_kv_mean_mib"] / r["ref_live_kv_mib"], r["latency_speedup_vs_vispec_ref"], s=13, marker=shape[r["sweep"]],
+                   facecolor="white", edgecolor=color, linewidth=0.9, zorder=4)
     ref_h(ax, 1.0)
     ax.set_xlim(0.2, 1.08)
     ax.set_ylim(0.82, 1.16)
-    ax.set_xlabel("Live KV cache, arm over full cache")
+    ax.set_xlabel("Live KV cache relative to the full cache")
     ax.set_ylabel("Speedup over the full cache")
     ax.set_title("Memory and latency", loc="left")
     grid(ax, "both")
 
-    panels = [("textvqa", "Short TextVQA answers"), ("coco_caption", "Short COCO captions"), (None, "Manga window summaries")]
+    panels = [("textvqa", "Short TextVQA answers"), ("coco_caption", "Short COCO captions"), (None, "Multi-page summaries")]
     for ax, (bench, title) in zip(axes[1:], panels):
         for policy in ("spatial", "attention"):
             if bench is None:
@@ -228,9 +234,11 @@ def sparsity():
         ax.set_xticks([0.25, 0.5, 0.75, 1.0], ["0.25", "0.5", "0.75", "1"])
         ax.set_xlim(0.2, 1.05)
         ax.set_ylim(-15, 5)
-        ax.set_xlabel("Image entries kept")
+        ax.set_xlabel("Image entries retained")
         ax.set_title(title, loc="left")
         grid(ax)
+        if ax is not axes[1]:
+            ax.tick_params(axis="y", labelleft=False)
     axes[1].set_ylabel("Quality change (%)")
     handles = [
         Line2D([], [], color=VIOLET, linewidth=1.6, label="spatial policy"),
@@ -238,10 +246,9 @@ def sparsity():
         Line2D([], [], marker="^", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=4, label="draft pruning"),
         Line2D([], [], marker="o", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=4, label="KV eviction"),
         Line2D([], [], marker="D", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=3.5, label="both"),
-        Line2D([], [], marker="o", linestyle="", markerfacecolor=INK2, markeredgecolor="black", markeredgewidth=0.5, markersize=4, label="single image (filled)"),
-        Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor=INK2, markeredgewidth=1.0, markersize=4, label="manga window (open)"),
+        Line2D([], [], marker="o", linestyle="", markerfacecolor="white", markeredgecolor=INK2, markeredgewidth=1.0, markersize=4, label="open marker, multi-page prompt"),
     ]
-    fig.legend(handles=handles, loc="upper center", ncol=7, frameon=False, bbox_to_anchor=(0.5, -0.12), handletextpad=0.3, columnspacing=1.1)
+    fig.legend(handles=handles, loc="upper center", ncol=6, frameon=False, bbox_to_anchor=(0.5, -0.1), handletextpad=0.3, columnspacing=2.0)
     save(fig, "sparsity.pdf")
 
 
@@ -252,7 +259,7 @@ def cost():
     n = np.logspace(2, 6, 300)
     fig, ax = plt.subplots(figsize=(COL, 1.85))
     band_v(ax, pl["shortest"], pl["longest"])
-    ax.text(np.sqrt(pl["shortest"] * pl["longest"]), 0.006, "prompts of\nthis report", fontsize=6, color=INK2, ha="center", va="bottom")
+    ax.text(pl["longest"] * 0.85, 0.0052, "prompts of\nthis report", fontsize=6, color=INK2, ha="right", va="bottom")
     for key, label, color in (("3b", "3B", VIS), ("7b", "7B", HIV)):
         w = c[key]["weight_bytes_per_step"] / 2**30
         kv = n * c[key]["kv_bytes_per_token"] / 2**30
@@ -260,7 +267,9 @@ def cost():
         ax.plot(n, kv, color=color, linewidth=1.8, zorder=3)
         eq = c[key]["weight_bytes_per_step"] / c[key]["kv_bytes_per_token"]
         ax.scatter([eq], [w], s=22, facecolor=color, zorder=4, **BORDER)
-        ax.text(1.2e2, w * 1.2, f"{label} language-model weights", color=INK, fontsize=6.5)
+        above = key == "7b"
+        ax.text(1.2e2, w * (1.25 if above else 0.8), f"{label} language-model weights", color=INK, fontsize=6.5,
+                va="bottom" if above else "top")
     ax.text(2.2e4, 0.55, "KV cache", color=INK, fontsize=6.5)
     ax.set_xscale("log")
     ax.set_yscale("log")
